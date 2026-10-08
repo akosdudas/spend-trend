@@ -35,8 +35,8 @@ The model is deliberately small. Not modeled as entities:
 Categories have **no entity, no lifecycle, no versioning**: a category is just the text on rows.
 Renaming a category, if ever needed, is an **external file edit** — a find-and-replace across the
 year CSVs, the historical files, the `category → group` map, and rule targets — not an in-app
-operation. The UI offers a dropdown of recently-used values (the distinct categories of that type
-seen in about the last year) and allows free typing.
+operation. The UI accepts free text and shows categories already in use as guidance while editing.
+Category values remain unrestricted; guidance must not prevent entering a new value.
 
 ### 2.2 Group — analytical fold-up (expense only)
 

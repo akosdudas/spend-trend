@@ -35,10 +35,9 @@ skip rule re-marks them on any re-import.
 
 ## 3. Category values
 
-`category` is free text. The UI offers a dropdown of recently-used values (distinct categories of
-that `type` seen in about the last year) and allows free typing. No validity dates, no
-merge/split; an unused category simply drops out of the dropdown. Rules and the dropdown deal only
-in categories — groups are an analytical fold-up (`01`).
+`category` is free text. The UI shows categories already in use as guidance, but entering a new
+value is always allowed. No validity dates, no merge/split; an unused category simply drops out of
+the guidance. Rules deal only in categories — groups are an analytical fold-up (`01`).
 
 ## 4. Manual override
 
@@ -53,8 +52,8 @@ modal that:
 
 - pre-fills `pattern` with the normalized description; the user trims it to the stable token
  (e.g. `k-market`) and confirms `type` + `category`;
-- shows how many **staged** rows the pattern would match (and how many recent committed rows, for
- awareness of over-broad patterns);
+- shows how many **staged** rows and selected-year committed rows the pattern would match, for
+ awareness of over-broad patterns;
 - applies with one of two scopes: **these staged rows only** (apply now, do not save a rule), or
  **save the rule** (applies to these staged rows and all future imports).
 

@@ -103,7 +103,8 @@ converted value and set `currency` to the target. No exchange rate is stored; th
 ### 2.2 Manual (cash) rows
 
 Costs absent from any CSV are added by typing a new line directly in the grid — same columns as
-any row, no dialog.
+any row, no dialog. An untouched blank add-row placeholder is not staged or committed; entering
+any transaction field makes it a staged row.
 
 ### 2.3 Split a row
 

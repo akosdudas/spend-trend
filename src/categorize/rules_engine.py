@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from uuid import uuid4
 
 from src.domain.models import CategoryRule, Transaction
 
@@ -14,6 +15,7 @@ class StagedRow:
 
     transaction: Transaction
     skip: bool = False
+    row_id: str = field(default_factory=lambda: uuid4().hex)
 
 
 def normalize(text: str) -> str:
