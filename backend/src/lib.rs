@@ -44,7 +44,7 @@ pub struct BankProfile {
 #[serde(rename_all = "camelCase")]
 pub struct CategoryRule { pub pattern: String, #[serde(rename = "type")] pub kind: String, #[serde(default)] pub category: Option<String> }
 
-fn home(state: &State<'_, AppState>) -> Result<&Path, String> {
+fn home<'a>(state: &'a State<'_, AppState>) -> Result<&'a Path, String> {
     state.data_home.as_deref().ok_or_else(|| "No data home is configured. Pass --data-dir <path>, set SPEND_TREND_HOME, or write the data folder path to the app support pointer file.".to_string())
 }
 
@@ -134,7 +134,7 @@ fn load_transactions_at(home: &Path, year: i32) -> Result<Vec<Transaction>, Stri
 fn save_transactions_at(home: &Path, year: i32, rows: &[Transaction]) -> Result<(), String> {
     let mut rows = rows.to_vec();
     rows.sort_by(|a, b| a.date.cmp(&b.date));
-    let mut writer = WriterBuilder::new().from_writer(Vec::new());
+    let mut writer = WriterBuilder::new().has_headers(false).from_writer(Vec::new());
     writer.write_record(TRANSACTION_FIELDS).map_err(|e| e.to_string())?;
     for t in rows { writer.serialize(t).map_err(|e| e.to_string())?; }
     let bytes = writer.into_inner().map_err(|e| e.to_string())?;
@@ -257,7 +257,7 @@ fn save_settings(settings:Value,state:State<AppState>)->Result<(),String>{write_
 fn normalize(s:&str)->String{s.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()}
 fn parse_amount(s:&str, separator:&str)->Result<Decimal,String>{
     let cleaned=s.replace('+',"").chars().filter(|c|c.is_ascii_digit()||*c=='-'||separator.contains(*c)).collect::<String>();
-    Decimal::from_str(&cleaned.replace(separator,".")).map_err(|e|e.to_string())
+    Decimal::from_str(&cleaned.replace(separator,".")).map(|amount|amount.normalize()).map_err(|e|e.to_string())
 }
 fn normalize_cell(raw:&str)->String{
     let mut value=raw.split_whitespace().collect::<Vec<_>>().join(" ");

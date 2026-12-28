@@ -31,7 +31,7 @@ setup:
 
 # Requires Rust, Node.js, pnpm, and the platform's Tauri prerequisites.
 dev:
-	TAURI_APP_PATH="$(TAURI_APP_PATH)" pnpm tauri dev -- --data-dir "$(DATA_HOME)"
+	TAURI_APP_PATH="$(TAURI_APP_PATH)" pnpm tauri dev -- -- --data-dir "$(DATA_HOME)"
 
 build:
 	TAURI_APP_PATH="$(TAURI_APP_PATH)" pnpm tauri build --bundles app

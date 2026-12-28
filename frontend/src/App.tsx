@@ -125,7 +125,7 @@ export default function App() {
   };
 
   const nav = <aside className="sidebar">
-    <div className="brand"><div className="brand-mark">S</div><div><strong>spend-trend</strong><small>PERSONAL FINANCE</small></div></div>
+    <div className="brand"><div className="brand-mark">€</div><div><strong>spend-trend</strong><small>PERSONAL FINANCE</small></div></div>
     <div className="nav-label">WORKSPACE</div>
     <nav>{screens.map(item => <button key={item.name} className={`nav-item ${screen === item.name ? 'active' : ''}`} onClick={() => setScreen(item.name)}><span className="nav-icon">{item.icon}</span>{item.name}{item.name === 'Data' && needsAttention > 0 && <span className="nav-badge">{needsAttention}</span>}</button>)}</nav>
     <div className="sidebar-bottom"><span className="status-dot" /> Local files only</div>

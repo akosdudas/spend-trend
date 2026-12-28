@@ -21,9 +21,11 @@ venv/
 # --- Rust and frontend ---
 /target/
 /backend/target/
+/backend/gen/
 /node_modules/
 /frontend/node_modules/
 /dist/
+*.tsbuildinfo
 
 # --- OS ---
 .DS_Store
