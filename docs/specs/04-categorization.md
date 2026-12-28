@@ -53,13 +53,18 @@ modal that:
 - pre-fills `pattern` with the normalized description; the user trims it to the stable token
  (e.g. `k-market`) and confirms `type` + `category`;
 - shows how many **staged** rows and selected-year committed rows the pattern would match, for
- awareness of over-broad patterns;
+  awareness of over-broad patterns;
 - applies with one of two scopes: **these staged rows only** (apply now, do not save a rule), or
- **save the rule** (applies to these staged rows and all future imports).
+  **save the rule** (applies to these staged rows and all future imports).
+
+The count uses the same normalization and substring predicate as applying the selected rule to
+staged rows. An empty normalized pattern matches no rows.
 
 Rules are never created silently. (Retroactively rewriting already-committed rows from a new rule
 is out of scope for v1; past rows are edited by hand.)
 
 ## 6. When rules run
 
-Rules run **at import**, on staged rows only. There is no bulk re-run over stored data.
+Saved rules run **at import**, on staged rows only. The explicit make-a-rule action can also apply
+its selected rule to staged rows immediately, as described above. There is no bulk re-run over
+stored data.

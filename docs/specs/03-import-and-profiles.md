@@ -111,6 +111,10 @@ any transaction field makes it a staged row.
 A **Split** action opens a modal to edit the current row (e.g. reduce its amount) and enter a
 split-off entry (`date` and `currency` copied, amount + category typed). The new row is appended;
 the file re-sorts by date on save. The two rows are independent afterward (no parent/child link).
+The split amount and subtraction use `rust_decimal` in Rust; the frontend does not use binary
+floating point. Round the split amount and the remaining amount to two fractional digits before
+saving, using the crate's standard rounding. Reject invalid inputs and split amounts that round to
+zero. Amounts remain decimal strings in storage; do not add currency-specific precision rules.
 
 ## 3. Amount & sign normalization
 

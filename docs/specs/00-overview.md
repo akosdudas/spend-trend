@@ -55,3 +55,4 @@ month-over-month and year-over-year, including spending versus income over multi
 | `06-analysis.md` | Pivot + chart builder, group fold-up, ratios, dashboard |
 | `07-ux.md` | Screens and workflows |
 | `08-tech-stack.md` | Stack, run story, app/data separation, data-home resolution |
+| `09-code-organization.md` | Code organization: responsibilities, dependencies, design style, wire boundary, testing |

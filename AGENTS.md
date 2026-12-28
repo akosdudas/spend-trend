@@ -21,6 +21,7 @@ A local, single-user household spending tracker (import bank CSVs → categorize
 | Analysis / dashboards | `docs/specs/06-analysis.md` |
 | Screens & workflows | `docs/specs/07-ux.md` |
 | Stack, run, app/data separation | `docs/specs/08-tech-stack.md` |
+| Code organization: responsibilities, dependencies, design and testing rules | `docs/specs/09-code-organization.md` |
 | Desensitized CSV fixtures | `docs/specs/csv-samples/` |
 
 ## Working with the specs
