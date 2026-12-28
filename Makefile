@@ -1,29 +1,43 @@
-VENV := .venv/bin
+.PHONY: init setup dev build check clean
 
-.PHONY: init dev-install lint format typecheck test check run
+DATA_HOME ?= $(HOME)/.spend-trend-dev
+TAURI_APP_PATH := $(CURDIR)/backend
+UNAME_S := $(shell uname -s)
+ifeq ($(UNAME_S),Darwin)
+DATA_POINTER ?= $(HOME)/Library/Application Support/spend-trend/location
+else
+DATA_POINTER ?= $(HOME)/.spend-trend/location
+endif
 
 init:
-	@command -v python3.11 >/dev/null || { echo "python3.11 not found - install it (e.g. 'brew install python@3.11') and retry"; exit 1; }
-	python3.11 -m venv .venv
-	$(VENV)/pip install --upgrade pip
-	$(VENV)/pip install -r requirements-dev.txt
+	pnpm install
+	cargo fetch --manifest-path backend/Cargo.toml
 
-dev-install:
-	$(VENV)/pip install -r requirements-dev.txt
+# Create the local data home without replacing any existing data files.
+setup:
+	@set -eu; \
+	data_home="$(DATA_HOME)"; \
+	repo_root="$$(pwd -P)"; \
+	case "$$data_home" in /*) ;; *) data_home="$$repo_root/$$data_home" ;; esac; \
+	case "$$data_home/" in "$$repo_root/"*) echo "Refusing data home inside repo: $$data_home" >&2; exit 1 ;; esac; \
+	mkdir -p "$$data_home"; \
+	data_home="$$(cd "$$data_home" && pwd -P)"; \
+	case "$$data_home/" in "$$repo_root/"*) echo "Refusing data home inside repo: $$data_home" >&2; exit 1 ;; esac; \
+	mkdir -p "$$data_home/config" "$$data_home/data" "$$(dirname "$(DATA_POINTER)")"; \
+	pointer_tmp="$(DATA_POINTER).tmp.$$$$"; \
+	printf '%s\n' "$$data_home" > "$$pointer_tmp"; \
+	mv -f "$$pointer_tmp" "$(DATA_POINTER)"; \
+	echo "Data home ready at $$data_home"
 
-lint:
-	$(VENV)/ruff check .
+# Requires Rust, Node.js, pnpm, and the platform's Tauri prerequisites.
+dev:
+	TAURI_APP_PATH="$(TAURI_APP_PATH)" pnpm tauri dev -- --data-dir "$(DATA_HOME)"
 
-format:
-	$(VENV)/ruff format .
+build:
+	TAURI_APP_PATH="$(TAURI_APP_PATH)" pnpm tauri build --bundles app
 
-typecheck:
-	$(VENV)/mypy
+check:
+	pnpm check
 
-test:
-	$(VENV)/pytest
-
-check: lint typecheck test
-
-run:
-	$(VENV)/python -m src
+clean:
+	rm -rf dist node_modules backend/target
