@@ -37,8 +37,8 @@ over newly published major versions. Upgrade deliberately and run the complete c
 smoke workflow after upgrades.
 
 On macOS, development requires Rust and Cargo, Node.js, pnpm, and Xcode Command Line Tools.
-`make init` installs frontend packages and fetches Rust crates; `make setup` scaffolds the
-development data home and pointer; `make dev` starts the app; `make build` packages the macOS app;
+`make init` installs frontend packages and fetches Rust crates; `make setup DATA_HOME=/path` records
+the data home in the pointer; `make dev` starts the app; `make build` packages the macOS app;
 and `make check` runs frontend and Rust checks/tests.
 
 ## 4. Project shape
@@ -64,7 +64,8 @@ The data-home pointer remains a one-line file in the per-user app support direct
 `SPEND_TREND_HOME`, legacy `SPENDTRENDS_HOME`, the new pointer file, then the legacy
 `spend-trends` pointer. These options work for development and packaged runs.
 
-`make setup` creates the default development data home and pointer file without replacing existing
-config or data. Users can pass `DATA_HOME=/path` to set another location, or pass `--data-dir` or
-`SPEND_TREND_HOME` when launching. If no data home is configured, show a clear startup error with
+`make setup DATA_HOME=/path` validates an existing absolute folder outside the repo and writes it to the
+pointer; it never creates or modifies data. The app creates `config/` and `data/` on first use.
+Development (`make dev`) and packaged runs use the same pointer. `--data-dir` or `SPEND_TREND_HOME`
+override it for a single launch. If no data home is configured, show a clear startup error with
 those setup instructions. The app does not silently choose a data home.

@@ -45,10 +45,18 @@ Set up the local data home:
 make setup
 ```
 
-This creates `~/.spend-trend-dev/config/` and `data/`, then writes the data-home pointer in the
-OS app-support folder. It does not replace existing config or data. Choose another absolute path
-with `make setup DATA_HOME=/path/to/data-home`. The former `SPENDTRENDS_HOME` variable and
-`spend-trends` pointer file remain supported. The repository never stores personal config or data.
+Point the app at your data folder. The path must be an existing absolute folder (or a symlink to one)
+outside the repo:
+
+```sh
+make setup DATA_HOME=/absolute/path/to/data-home
+```
+
+This writes the path to the pointer file `~/Library/Application Support/spend-trend/location`. It
+does not create or change any data. The app creates `config/` and `data/` on first use. Running
+`make setup` without `DATA_HOME` prints usage and the current path. The former `SPENDTRENDS_HOME`
+variable and `spend-trends` pointer file remain supported. The repository never stores personal
+config or data.
 
 ## Run
 
@@ -58,8 +66,8 @@ Start the app in development mode:
 make dev
 ```
 
-`make dev` uses the same `DATA_HOME` value as `make setup`; pass it to both commands when using a
-custom location.
+`make dev` and the packaged app use the same data home: the one in the pointer file written by
+`make setup`. There is no separate development folder.
 
 Build a macOS app bundle:
 
