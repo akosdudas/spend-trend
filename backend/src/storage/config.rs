@@ -1,25 +1,17 @@
-use crate::domain::{
-    groups::{self, GroupMap},
-    profile::{BankProfile, CategoryRule},
-};
+use crate::domain::profile::{BankProfile, CategoryRule};
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
-use std::{
-    fs,
-    path::{Path, PathBuf},
-};
+use std::path::{Path, PathBuf};
 
 fn config_path(home: &Path, name: &str) -> PathBuf {
     home.join("config").join(name)
 }
 
 pub fn read_json(home: &Path, name: &str, fallback: Value) -> Result<Value, String> {
-    let path = config_path(home, name);
-    if !path.exists() {
-        return Ok(fallback);
-    }
-    serde_json::from_slice(&fs::read(path).map_err(|error| error.to_string())?)
-        .map_err(|error| format!("Invalid {name}: {error}"))
+    super::atomic::read(&config_path(home, name), |bytes| {
+        serde_json::from_slice(bytes).map_err(|error| format!("Invalid {name}: {error}"))
+    })
+    .map(|value| value.unwrap_or(fallback))
 }
 
 pub fn write_json(home: &Path, name: &str, value: &Value) -> Result<(), String> {
@@ -75,15 +67,6 @@ pub fn save_rules(home: &Path, rules: &[CategoryRule]) -> Result<(), String> {
         "rules.json",
         &serde_json::to_value(rules).map_err(|error| error.to_string())?,
     )
-}
-
-pub fn load_groups(home: &Path) -> Result<GroupMap, String> {
-    let value = read_json(home, "category-groups.json", json!({}))?;
-    groups::to_flat(&value)
-}
-
-pub fn save_groups(home: &Path, groups: &GroupMap) -> Result<(), String> {
-    write_json(home, "category-groups.json", &groups::to_disk(groups))
 }
 
 pub fn load_views(home: &Path) -> Result<Value, String> {

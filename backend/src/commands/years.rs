@@ -17,10 +17,11 @@ pub fn load_year(year: i32, state: State<'_, AppState>) -> Result<Vec<Transactio
 #[tauri::command]
 pub fn save_year(
     year: i32,
+    base_rows: Vec<Transaction>,
     rows: Vec<Transaction>,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
-    year_application::save_year(state.home()?, year, rows)
+    year_application::save_year(state.home()?, year, &base_rows, rows)
 }
 
 #[tauri::command]
@@ -37,18 +38,19 @@ pub fn summary_warnings(year: i32, state: State<'_, AppState>) -> Result<Vec<Str
 }
 
 #[tauri::command]
-pub fn close_year(year: i32, state: State<'_, AppState>) -> Result<(), String> {
-    year_application::close_year(state.home()?, year)
+pub fn lock_year(year: i32, state: State<'_, AppState>) -> Result<(), String> {
+    year_application::lock_year(state.home()?, year)
 }
 
 #[tauri::command]
-pub fn reopen_year(year: i32, state: State<'_, AppState>) -> Result<(), String> {
-    year_application::reopen_year(state.home()?, year)
+pub fn unlock_year(year: i32, state: State<'_, AppState>) -> Result<(), String> {
+    year_application::unlock_year(state.home()?, year)
 }
 
 #[tauri::command]
 pub fn split_transaction(
     year: i32,
+    base_rows: Vec<Transaction>,
     rows: Vec<Transaction>,
     row_index: usize,
     split_amount: String,
@@ -58,6 +60,7 @@ pub fn split_transaction(
     year_application::split_transaction(
         state.home()?,
         year,
+        &base_rows,
         rows,
         row_index,
         &split_amount,

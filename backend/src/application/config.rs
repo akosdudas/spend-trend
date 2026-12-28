@@ -1,6 +1,7 @@
 use crate::{
+    application::grouping,
     domain::{
-        groups::{self, GroupEditor, GroupMap},
+        groups::{self, GroupEditor},
         profile::CategoryRule,
         rules, text,
         transaction::Transaction,
@@ -75,20 +76,34 @@ pub fn count_rule_matches(
     })
 }
 
-pub fn load_group_editor(home: &Path) -> Result<GroupEditor, String> {
-    config_storage::load_groups(home).map(|flat| groups::from_flat(&flat))
+pub fn load_group_editor(home: &Path, year: i32) -> Result<GroupEditor, String> {
+    grouping::year_groups(home, year).map(|flat| groups::from_flat(&flat))
 }
 
-pub fn save_group_editor(home: &Path, value: &Value) -> Result<GroupEditor, String> {
-    let flat: GroupMap = groups::to_flat(value)?;
-    config_storage::save_groups(home, &flat)?;
+pub fn save_group_editor(
+    home: &Path,
+    year: i32,
+    base: &Value,
+    value: &Value,
+) -> Result<GroupEditor, String> {
+    if year_storage::is_locked(home, year) {
+        return Err(format!("Year {year} is locked. Unlock it before editing."));
+    }
+    let flat = groups::to_flat(value)?;
+    if grouping::year_groups(home, year)? != groups::to_flat(base)? {
+        return Err(format!(
+            "The {year} group map changed on disk, nothing was saved. The current version is listed under Current groups; save again to overwrite it."
+        ));
+    }
+    year_storage::save_groups(home, year, &flat)?;
     Ok(groups::from_flat(&flat))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::count_rule_matches;
+    use super::{count_rule_matches, load_group_editor, save_group_editor};
     use crate::{domain::transaction::Transaction, storage::years};
+    use serde_json::json;
 
     fn row(description: &str, kind: &str) -> Transaction {
         Transaction {
@@ -100,6 +115,45 @@ mod tests {
             category: String::new(),
             notes: String::new(),
         }
+    }
+
+    #[test]
+    fn group_editor_follows_the_selected_year_and_refuses_locked_years_without_writing() {
+        let temp = tempfile::tempdir().unwrap();
+        years::save_groups(
+            temp.path(),
+            2024,
+            &[("food".to_string(), "Groceries".to_string())]
+                .into_iter()
+                .collect(),
+        )
+        .unwrap();
+        let mut market = row("Market", "expense");
+        market.category = "food".into();
+        years::save_transactions(temp.path(), 2025, &[market]).unwrap();
+        assert_eq!(
+            load_group_editor(temp.path(), 2025).unwrap()["Groceries"],
+            vec!["food"]
+        );
+
+        years::lock(temp.path(), 2025).unwrap();
+        assert_eq!(
+            save_group_editor(temp.path(), 2025, &json!({}), &json!({"Rest": ["food"]}))
+                .unwrap_err(),
+            "Year 2025 is locked. Unlock it before editing."
+        );
+        assert!(!years::groups_path(temp.path(), 2025).exists());
+
+        years::unlock(temp.path(), 2025).unwrap();
+        let edited = json!({"Rest": ["food"]});
+        assert!(save_group_editor(temp.path(), 2025, &json!({}), &edited)
+            .unwrap_err()
+            .contains("changed on disk"));
+        save_group_editor(temp.path(), 2025, &json!({"Groceries": ["food"]}), &edited).unwrap();
+        assert_eq!(
+            years::load_groups(temp.path(), 2025).unwrap()["food"],
+            "Rest"
+        );
     }
 
     #[test]

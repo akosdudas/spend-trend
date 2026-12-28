@@ -10,8 +10,7 @@ on-screen controls and the result redraws instantly; **Save as view** is a butto
 
 1. **Group-by** — one or more of: `type`, `category`, `group`, merchant (normalized description),
  month, year, currency. Two dimensions form a grid (e.g. group × month). `group` is derived
- **per year**: a closed year folds via its own `groups.json` snapshot, open/legacy years via the
- shared map (`01`, `02`).
+   **per year** from that year's group map (`01`, `02`).
 2. **Measure** — **sum of amount** (v1), or a ratio measure. (Count/average are possible
  later.)
 3. **Filters** — year(s)/date range, `type`, `category`, `group`, merchant, currency, amount
@@ -29,8 +28,7 @@ question — there is no chart-click drill-down.
 
 A saved view is a small JSON entry in `saved-views.json`: `name`, `width`
 (`quarter`/`half`/`full`), `chart` (`table`/`bar`/`stacked_bar`/`line`/`pie`), `groupBy` (a list
-of dimensions), `measure` (`sum` or one of the ratio measures), and `filters` (year/type/currency/… — a
-`year` of `"current"` means the open year).
+of dimensions), `measure` (`sum` or one of the ratio measures), and `filters` (year/type/currency/… — a `year` of `"current"` means the current calendar year).
 
 The dashboard renders saved views **in list order** in a flow grid: each at its width,
 left-to-right, wrapping top-to-bottom (CSS only; charts size to their cell). Reorder via up/down
@@ -49,7 +47,7 @@ Pre-seeded starter views (editable like any other):
 ## 3. Comparisons
 
 Comparisons are expressed in the builder: time on an axis for a trend; multiple periods as series
-for year-over-year; a delta table (period A vs B per group). Views spanning summarised years fall
+for year-over-year; a delta table (period A vs B per group). Views spanning legacy years fall
 back to annual granularity (`05`).
 
 ## 4. No outlier detection

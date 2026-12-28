@@ -3,7 +3,7 @@ import { flexRender, getCoreRowModel, useReactTable, type ColumnDef } from '@tan
 import type { Transaction } from '../../types';
 import { Empty } from '../../components/common';
 
-export function TransactionTable({ rows, onChange, onCommit, onDelete, onSplit, onMakeRule, allowSkip = false }: {
+export function TransactionTable({ rows, onChange, onCommit, onDelete, onSplit, onMakeRule, allowSkip = false, readOnly = false }: {
   rows: Transaction[];
   onChange: (index: number, patch: Partial<Transaction>) => void;
   onCommit?: () => void;
@@ -11,6 +11,7 @@ export function TransactionTable({ rows, onChange, onCommit, onDelete, onSplit, 
   onSplit?: (index: number) => void;
   onMakeRule?: (index: number) => void;
   allowSkip?: boolean;
+  readOnly?: boolean;
 }) {
   const columns = useMemo<ColumnDef<Transaction>[]>(() => [
     { accessorKey: 'date', header: 'Date', size: 120 },
@@ -29,7 +30,7 @@ export function TransactionTable({ rows, onChange, onCommit, onDelete, onSplit, 
     const key = cell.column.id as keyof Transaction;
     const value = String(cell.getValue() ?? '');
     return <td key={cell.id}>{key === 'type'
-      ? <select value={value} onChange={event => onChange(index, { type: event.target.value as Transaction['type'] })} onBlur={onCommit}><option value="expense">Expense</option><option value="income">Income</option>{allowSkip && <option value="skip">Skip</option>}</select>
-      : <input aria-label={String(cell.column.columnDef.header)} type={key === 'date' ? 'date' : 'text'} value={value} onChange={event => onChange(index, { [key]: event.target.value })} onBlur={onCommit} className={key === 'amount' ? 'amount-input' : ''} />}</td>;
-  })}<td className="row-actions">{onSplit && <button className="icon-button" aria-label="Split row" title="Split row" onClick={() => onSplit(row.index)}>÷</button>}{onMakeRule && <button className="icon-button" aria-label="Make rule from row" title="Make rule" onClick={() => onMakeRule(row.index)}>⌘</button>}<button className="icon-button danger" aria-label="Delete row" onClick={() => onDelete(row.index)}>×</button></td></tr>)}</tbody></table></div>;
+      ? <select value={value} disabled={readOnly} onChange={event => onChange(index, { type: event.target.value as Transaction['type'] })} onBlur={onCommit}><option value="expense">Expense</option><option value="income">Income</option>{allowSkip && <option value="skip">Skip</option>}</select>
+      : <input aria-label={String(cell.column.columnDef.header)} type={key === 'date' ? 'date' : 'text'} value={value} disabled={readOnly} onChange={event => onChange(index, { [key]: event.target.value })} onBlur={onCommit} className={key === 'amount' ? 'amount-input' : ''} />}</td>;
+  })}<td className="row-actions">{!readOnly && onSplit && <button className="icon-button" aria-label="Split row" title="Split row" onClick={() => onSplit(row.index)}>÷</button>}{onMakeRule && <button className="icon-button" aria-label="Make rule from row" title="Make rule" onClick={() => onMakeRule(row.index)}>⌘</button>}{!readOnly && <button className="icon-button danger" aria-label="Delete row" onClick={() => onDelete(row.index)}>×</button>}</td></tr>)}</tbody></table></div>;
 }

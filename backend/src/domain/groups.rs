@@ -39,9 +39,21 @@ pub fn to_disk(flat: &GroupMap) -> Value {
     serde_json::to_value(from_flat(flat)).unwrap_or_else(|_| Value::Object(Map::new()))
 }
 
+pub fn inherited(own: &GroupMap, used: &[String], sources: &[GroupMap]) -> GroupMap {
+    used.iter()
+        .filter(|category| !category.trim().is_empty() && !own.contains_key(*category))
+        .filter_map(|category| {
+            sources
+                .iter()
+                .find_map(|source| source.get(category))
+                .map(|group| (category.clone(), group.clone()))
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{from_flat, to_disk, to_flat, GroupMap};
+    use super::{from_flat, inherited, to_disk, to_flat, GroupMap};
     use serde_json::json;
 
     #[test]
@@ -66,5 +78,30 @@ mod tests {
         assert!(to_flat(&json!(["not", "an object"])).is_err());
         assert!(to_flat(&json!({"Housing": ["rent", 3]})).is_err());
         assert!(to_flat(&json!({"Housing": "rent"})).is_err());
+    }
+
+    #[test]
+    fn inheritance_takes_the_first_source_that_maps_a_used_category() {
+        let own = GroupMap::from([("rent".into(), "Housing".into())]);
+        let nearest = GroupMap::from([("fuel".into(), "Car".into())]);
+        let farther = GroupMap::from([
+            ("fuel".into(), "Transport".into()),
+            ("trip".into(), "Travel".into()),
+        ]);
+        let used = vec![
+            "rent".into(),
+            "fuel".into(),
+            "trip".into(),
+            "unknown".into(),
+            " ".into(),
+        ];
+        let added = inherited(&own, &used, &[nearest, farther]);
+        assert_eq!(
+            added,
+            GroupMap::from([
+                ("fuel".into(), "Car".into()),
+                ("trip".into(), "Travel".into())
+            ])
+        );
     }
 }

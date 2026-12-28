@@ -1,9 +1,12 @@
 use crate::{
-    domain::{summary::HistoricalSummary, transaction::Transaction},
+    domain::{
+        groups::{self, GroupMap},
+        summary::HistoricalSummary,
+        transaction::Transaction,
+    },
     storage::atomic,
 };
 use csv::{ReaderBuilder, StringRecord, WriterBuilder};
-use serde_json::Value;
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -19,13 +22,12 @@ const TRANSACTION_FIELDS: [&str; 7] = [
     "category",
     "notes",
 ];
-const SUMMARY_FIELDS: [&str; 4] = ["type", "category", "currency", "amount"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum YearState {
     Missing,
     Open,
-    Summarized,
+    Legacy,
 }
 
 impl YearState {
@@ -33,7 +35,7 @@ impl YearState {
         match self {
             Self::Missing => "missing",
             Self::Open => "open",
-            Self::Summarized => "summarized",
+            Self::Legacy => "legacy",
         }
     }
 }
@@ -58,18 +60,38 @@ pub fn summary_path(home: &Path, year: i32) -> PathBuf {
     year_dir(home, year).join("summary.csv")
 }
 
-pub fn groups_snapshot_path(home: &Path, year: i32) -> PathBuf {
+pub fn groups_path(home: &Path, year: i32) -> PathBuf {
     year_dir(home, year).join("groups.json")
 }
 
+pub fn lock_path(home: &Path, year: i32) -> PathBuf {
+    year_dir(home, year).join("locked")
+}
+
 pub fn state(home: &Path, year: i32) -> YearState {
-    if summary_path(home, year).exists() {
-        YearState::Summarized
-    } else if transactions_path(home, year).exists() {
+    if transactions_path(home, year).exists() {
         YearState::Open
+    } else if summary_path(home, year).exists() {
+        YearState::Legacy
     } else {
         YearState::Missing
     }
+}
+
+pub fn is_locked(home: &Path, year: i32) -> bool {
+    lock_path(home, year).exists()
+}
+
+pub fn lock(home: &Path, year: i32) -> Result<(), String> {
+    atomic::write(&lock_path(home, year), &[])
+}
+
+pub fn unlock(home: &Path, year: i32) -> Result<(), String> {
+    let path = lock_path(home, year);
+    if path.exists() {
+        fs::remove_file(path).map_err(|error| error.to_string())?;
+    }
+    Ok(())
 }
 
 pub fn list_years(home: &Path) -> Result<Vec<i32>, String> {
@@ -103,15 +125,18 @@ fn record_value<'a>(row: &'a StringRecord, headers: &StringRecord, key: &str) ->
 }
 
 pub fn load_transactions(home: &Path, year: i32) -> Result<Vec<Transaction>, String> {
-    let path = transactions_path(home, year);
-    if !path.exists() {
-        return Ok(Vec::new());
-    }
-    let mut reader = ReaderBuilder::new()
-        .flexible(true)
-        .from_path(path)
-        .map_err(|error| error.to_string())?;
+    atomic::read(&transactions_path(home, year), parse_transactions).map(Option::unwrap_or_default)
+}
+
+fn parse_transactions(bytes: &[u8]) -> Result<Vec<Transaction>, String> {
+    let mut reader = ReaderBuilder::new().from_reader(bytes);
     let headers = reader.headers().map_err(|error| error.to_string())?.clone();
+    if let Some(field) = TRANSACTION_FIELDS
+        .iter()
+        .find(|field| !headers.iter().any(|header| header == **field))
+    {
+        return Err(format!("missing column {field}"));
+    }
     let mut rows = Vec::new();
     for record in reader.records() {
         let row = record.map_err(|error| error.to_string())?;
@@ -145,13 +170,11 @@ pub fn save_transactions(home: &Path, year: i32, rows: &[Transaction]) -> Result
 }
 
 pub fn read_summary(home: &Path, year: i32) -> Result<Vec<SummaryRecord>, String> {
-    let path = summary_path(home, year);
-    if !path.exists() {
-        return Ok(Vec::new());
-    }
-    let mut reader = ReaderBuilder::new()
-        .from_path(path)
-        .map_err(|error| error.to_string())?;
+    atomic::read(&summary_path(home, year), parse_summary).map(Option::unwrap_or_default)
+}
+
+fn parse_summary(bytes: &[u8]) -> Result<Vec<SummaryRecord>, String> {
+    let mut reader = ReaderBuilder::new().from_reader(bytes);
     let headers = reader.headers().map_err(|error| error.to_string())?.clone();
     reader
         .records()
@@ -168,27 +191,20 @@ pub fn read_summary(home: &Path, year: i32) -> Result<Vec<SummaryRecord>, String
 }
 
 pub fn summary_warnings(home: &Path, year: i32) -> Result<Vec<String>, String> {
-    let path = summary_path(home, year);
-    if !path.exists() {
-        return Ok(Vec::new());
-    }
-    let mut reader = ReaderBuilder::new()
-        .from_path(path)
-        .map_err(|error| error.to_string())?;
-    let headers = reader.headers().map_err(|error| error.to_string())?.clone();
-    let mut warnings = Vec::new();
-    for (index, record) in reader.records().enumerate() {
-        let row = record.map_err(|error| error.to_string())?;
-        let amount = record_value(&row, &headers, "amount");
-        if rust_decimal::Decimal::from_str(amount).is_err() {
-            warnings.push(format!(
-                "line {}: invalid amount {amount:?} for category {:?}",
+    let rows = read_summary(home, year)?;
+    Ok(rows
+        .iter()
+        .enumerate()
+        .filter(|(_, row)| rust_decimal::Decimal::from_str(&row.amount).is_err())
+        .map(|(index, row)| {
+            format!(
+                "line {}: invalid amount {:?} for category {:?}",
                 index + 2,
-                record_value(&row, &headers, "category")
-            ));
-        }
-    }
-    Ok(warnings)
+                row.amount,
+                row.category
+            )
+        })
+        .collect())
 }
 
 pub fn load_summary(home: &Path, year: i32) -> Result<Vec<HistoricalSummary>, String> {
@@ -206,66 +222,26 @@ pub fn load_summary(home: &Path, year: i32) -> Result<Vec<HistoricalSummary>, St
     })
 }
 
-pub fn write_summary(
-    home: &Path,
-    year: i32,
-    rows: &[(String, String, String, rust_decimal::Decimal)],
-) -> Result<(), String> {
-    let mut writer = WriterBuilder::new().from_writer(Vec::new());
-    writer
-        .write_record(SUMMARY_FIELDS)
-        .map_err(|error| error.to_string())?;
-    for (kind, category, currency, amount) in rows {
-        let amount = amount.to_string();
-        writer
-            .write_record([
-                kind.as_str(),
-                category.as_str(),
-                currency.as_str(),
-                amount.as_str(),
-            ])
-            .map_err(|error| error.to_string())?;
-    }
-    let bytes = writer.into_inner().map_err(|error| error.to_string())?;
-    atomic::write(&summary_path(home, year), &bytes)
+pub fn load_groups(home: &Path, year: i32) -> Result<GroupMap, String> {
+    atomic::read(&groups_path(home, year), |bytes| {
+        let value = serde_json::from_slice(bytes).map_err(|error| error.to_string())?;
+        groups::to_flat(&value)
+    })
+    .map(Option::unwrap_or_default)
 }
 
-pub fn load_group_snapshot(home: &Path, year: i32) -> Result<Option<Value>, String> {
-    let path = groups_snapshot_path(home, year);
-    if !path.exists() {
-        return Ok(None);
-    }
-    serde_json::from_slice(&fs::read(path).map_err(|error| error.to_string())?)
-        .map(Some)
-        .map_err(|error| error.to_string())
-}
-
-pub fn write_group_snapshot_if_missing(
-    home: &Path,
-    year: i32,
-    groups: &Value,
-) -> Result<(), String> {
-    let path = groups_snapshot_path(home, year);
-    if !path.exists() {
-        let bytes = serde_json::to_vec_pretty(groups).map_err(|error| error.to_string())?;
-        atomic::write(&path, &bytes)?;
-    }
-    Ok(())
-}
-
-pub fn remove_summary(home: &Path, year: i32) -> Result<(), String> {
-    let path = summary_path(home, year);
-    if path.exists() {
-        fs::remove_file(path).map_err(|error| error.to_string())?;
-    }
-    Ok(())
+pub fn save_groups(home: &Path, year: i32, map: &GroupMap) -> Result<(), String> {
+    let mut bytes =
+        serde_json::to_vec_pretty(&groups::to_disk(map)).map_err(|error| error.to_string())?;
+    bytes.push(b'\n');
+    atomic::write(&groups_path(home, year), &bytes)
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        load_summary, load_transactions, save_transactions, state, summary_warnings,
-        transactions_path, YearState,
+        is_locked, load_groups, load_summary, load_transactions, lock, save_groups,
+        save_transactions, state, summary_warnings, transactions_path, unlock, YearState,
     };
     use crate::domain::transaction::Transaction;
     use std::fs;
@@ -302,6 +278,21 @@ mod tests {
     }
 
     #[test]
+    fn half_synced_transaction_files_are_errors_rather_than_partial_data() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = transactions_path(temp.path(), 2025);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, "").unwrap();
+        assert!(load_transactions(temp.path(), 2025).is_err());
+        fs::write(
+            &path,
+            "date,amount,currency,type,rawDescription,category,notes\n2025-01-01,-2",
+        )
+        .unwrap();
+        assert!(load_transactions(temp.path(), 2025).is_err());
+    }
+
+    #[test]
     fn summary_loading_skips_bad_amounts_and_warnings_report_them() {
         let temp = tempfile::tempdir().unwrap();
         let directory = temp.path().join("data/2024");
@@ -312,7 +303,7 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(state(temp.path(), 2024), YearState::Summarized);
+        assert_eq!(state(temp.path(), 2024), YearState::Legacy);
         let loaded = load_summary(temp.path(), 2024).unwrap();
         assert_eq!(loaded.len(), 1);
         assert_eq!(loaded[0].amount, "4.25");
@@ -320,5 +311,48 @@ mod tests {
             summary_warnings(temp.path(), 2024).unwrap(),
             vec!["line 3: invalid amount \"broken\" for category \"salary\""]
         );
+    }
+
+    #[test]
+    fn transactions_take_precedence_over_summary_when_both_exist() {
+        let temp = tempfile::tempdir().unwrap();
+        let directory = temp.path().join("data/2024");
+        fs::create_dir_all(&directory).unwrap();
+        fs::write(
+            directory.join("summary.csv"),
+            "type,category,currency,amount\n",
+        )
+        .unwrap();
+        save_transactions(temp.path(), 2024, &[transaction("2024-01-01", "Market")]).unwrap();
+        assert_eq!(state(temp.path(), 2024), YearState::Open);
+        assert_eq!(load_transactions(temp.path(), 2024).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn lock_marker_is_an_empty_file_and_unlock_is_idempotent() {
+        let temp = tempfile::tempdir().unwrap();
+        assert!(!is_locked(temp.path(), 2025));
+        lock(temp.path(), 2025).unwrap();
+        assert!(is_locked(temp.path(), 2025));
+        assert!(fs::read(temp.path().join("data/2025/locked"))
+            .unwrap()
+            .is_empty());
+        unlock(temp.path(), 2025).unwrap();
+        unlock(temp.path(), 2025).unwrap();
+        assert!(!is_locked(temp.path(), 2025));
+    }
+
+    #[test]
+    fn group_map_is_per_year_and_missing_means_empty() {
+        let temp = tempfile::tempdir().unwrap();
+        assert!(load_groups(temp.path(), 2025).unwrap().is_empty());
+        let map = [("rent".to_string(), "Housing".to_string())]
+            .into_iter()
+            .collect();
+        save_groups(temp.path(), 2025, &map).unwrap();
+        assert_eq!(load_groups(temp.path(), 2025).unwrap(), map);
+        assert!(load_groups(temp.path(), 2024).unwrap().is_empty());
+        let content = fs::read_to_string(temp.path().join("data/2025/groups.json")).unwrap();
+        assert_eq!(content, "{\n  \"Housing\": [\n    \"rent\"\n  ]\n}\n");
     }
 }

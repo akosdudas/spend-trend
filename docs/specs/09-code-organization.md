@@ -1,7 +1,7 @@
 # 09 — Code Organization
 
 Standing rules for placing and structuring code. Stack and Rust/frontend ownership are in
-`08-tech-stack.md`; on-disk formats and year lifecycle are in `02-storage.md`.
+`08-tech-stack.md`; on-disk formats and year locking are in `02-storage.md`.
 
 ## 1. Layout
 
@@ -19,13 +19,13 @@ Standing rules for placing and structuring code. Stack and Rust/frontend ownersh
 | Commands | Tauri adaptation: receive arguments, call one operation, return the result | Make domain decisions, parse files, build data paths |
 | Application | Use cases: preconditions, decisions across domain and stored state, order of effects | Depend on Tauri, know file encodings or paths |
 | Domain | Data types, invariants, and calculations: parse, validate, match, group, sum | Do I/O, or read the environment or clock |
-| Storage | Data-home resolution, paths, CSV/JSON mechanics, safe save, reading and writing year state | Decide categories, lifecycle transitions, or workflow |
+| Storage | Data-home resolution, paths, CSV/JSON mechanics, safe save, reading and writing year state and lock markers | Decide categories, locking, or workflow |
 
 - Dependencies point inward: commands → application → domain and storage; storage → domain.
   Domain depends on no other layer.
 - **Application versus storage:** storage reports what is on disk and performs the requested read
-  or write; application decides whether and when it happens. Detecting that a year is closed is
-  storage; refusing an edit because it is closed is application.
+  or write; application decides whether and when it happens. Detecting that a year is locked is
+  storage; refusing an edit because it is locked is application.
 - A command may call storage directly when no use-case decision is involved. Do not add
   pass-through layers.
 - Expose the narrowest visibility that works (private, then `pub(crate)`, then `pub`).

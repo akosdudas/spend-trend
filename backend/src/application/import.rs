@@ -1,4 +1,5 @@
 use crate::{
+    application::{grouping, years as year_application},
     domain::{
         profile::{self, BankProfile, CategoryRule, ImportResult},
         transaction::Transaction,
@@ -24,17 +25,27 @@ pub fn commit_rows(home: &Path, rows: Vec<Transaction>) -> Result<(), String> {
         let year = NaiveDate::parse_from_str(&row.date, "%Y-%m-%d")
             .map_err(|error| error.to_string())?
             .year();
-        if years::state(home, year) == years::YearState::Summarized {
-            return Err(format!(
-                "Year {year} is closed. Reopen it before importing."
-            ));
-        }
         by_year.entry(year).or_default().push(row);
     }
+    for year in by_year.keys().copied() {
+        year_application::reject_legacy(home, year)?;
+        if years::is_locked(home, year) {
+            return Err(format!(
+                "Year {year} is locked. Unlock it before importing."
+            ));
+        }
+    }
+    let mut prepared = Vec::new();
     for (year, mut new_rows) in by_year {
         let mut all = years::load_transactions(home, year)?;
         all.append(&mut new_rows);
+        let used = grouping::transaction_categories(&all);
+        let groups = grouping::prepare_inherited(home, year, &used)?;
+        prepared.push((year, all, groups));
+    }
+    for (year, all, groups) in prepared {
         years::save_transactions(home, year, &all)?;
+        grouping::write_prepared(home, year, groups)?;
     }
     Ok(())
 }
@@ -100,7 +111,7 @@ mod tests {
     }
 
     #[test]
-    fn commit_splits_rows_across_years_and_rejects_closed_targets_before_writing() {
+    fn commit_splits_rows_across_years_and_rejects_legacy_targets_before_writing() {
         let temp = tempfile::tempdir().unwrap();
         let row = |date: &str| Transaction {
             date: NaiveDate::parse_from_str(date, "%Y-%m-%d")
@@ -123,11 +134,79 @@ mod tests {
             1
         );
 
-        years::write_summary(temp.path(), 2026, &[]).unwrap();
+        std::fs::create_dir_all(temp.path().join("data/2026")).unwrap();
+        std::fs::write(
+            temp.path().join("data/2026/summary.csv"),
+            "type,category,currency,amount\n",
+        )
+        .unwrap();
         let error =
             commit_rows(temp.path(), vec![row("2027-01-01"), row("2026-01-01")]).unwrap_err();
-        assert!(error.contains("Year 2026 is closed"));
+        assert!(error.contains("Year 2026 is a legacy year"));
         assert!(!years::transactions_path(temp.path(), 2027).exists());
+    }
+
+    #[test]
+    fn commit_refuses_locked_years_before_writing_and_skips_are_ignored() {
+        let temp = tempfile::tempdir().unwrap();
+        let row = |date: &str, kind: &str| Transaction {
+            date: date.into(),
+            amount: "-1".into(),
+            currency: "EUR".into(),
+            kind: kind.into(),
+            raw_description: String::new(),
+            category: "food".into(),
+            notes: String::new(),
+        };
+        years::save_transactions(temp.path(), 2025, &[row("2025-01-01", "expense")]).unwrap();
+        years::lock(temp.path(), 2025).unwrap();
+        let error = commit_rows(
+            temp.path(),
+            vec![row("2026-01-01", "expense"), row("2025-02-01", "expense")],
+        )
+        .unwrap_err();
+        assert_eq!(error, "Year 2025 is locked. Unlock it before importing.");
+        assert_eq!(
+            years::load_transactions(temp.path(), 2025).unwrap().len(),
+            1
+        );
+        assert!(!years::transactions_path(temp.path(), 2026).exists());
+
+        commit_rows(temp.path(), vec![row("2025-03-01", "skip")]).unwrap();
+        assert_eq!(
+            years::load_transactions(temp.path(), 2025).unwrap().len(),
+            1
+        );
+    }
+
+    #[test]
+    fn commit_persists_inherited_groups_into_the_committed_year() {
+        let temp = tempfile::tempdir().unwrap();
+        years::save_groups(
+            temp.path(),
+            2024,
+            &[("food".to_string(), "Groceries".to_string())]
+                .into_iter()
+                .collect(),
+        )
+        .unwrap();
+        commit_rows(
+            temp.path(),
+            vec![Transaction {
+                date: "2025-01-01".into(),
+                amount: "-1".into(),
+                currency: "EUR".into(),
+                kind: "expense".into(),
+                raw_description: String::new(),
+                category: "food".into(),
+                notes: String::new(),
+            }],
+        )
+        .unwrap();
+        assert_eq!(
+            years::load_groups(temp.path(), 2025).unwrap()["food"],
+            "Groceries"
+        );
     }
 
     #[test]

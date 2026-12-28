@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, errorText } from '../api';
 import type {
   AnalysisRow, AppInfo, BankProfile, CategoryRule, GroupEditor,
@@ -28,6 +28,33 @@ export function useWorkspace() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
+  const yearRef = useRef(year);
+  yearRef.current = year;
+  const groupByRef = useRef(groupBy);
+  groupByRef.current = groupBy;
+  // The rows as last read from or written to disk; the backend refuses to overwrite anything else.
+  const savedRows = useRef<Transaction[]>([]);
+  const movedRows = useRef(new WeakSet<Transaction>());
+  const saveQueue = useRef(Promise.resolve());
+  const saveGeneration = useRef(0);
+
+  const loadRows = useCallback(async (selectedYear: number) => {
+    await saveQueue.current;
+    let loaded: Transaction[] = [];
+    try {
+      loaded = await api.loadYear(selectedYear);
+    } finally {
+      savedRows.current = loaded;
+      setRows(loaded);
+    }
+  }, []);
+
+  const loadGroups = useCallback(async (selectedYear: number) => {
+    const editor = await api.groupEditor(selectedYear);
+    setGroups(editor);
+    setGroupText(JSON.stringify(editor, null, 2));
+  }, []);
+
   const refresh = useCallback(async (selectedYear?: number) => {
     setBusy(true);
     setError('');
@@ -41,27 +68,26 @@ export function useWorkspace() {
         return;
       }
       const nextYears = await api.years();
-      const chosenYear = selectedYear ?? new Date().getFullYear();
+      const chosenYear = selectedYear ?? yearRef.current;
       setInfo(appInfo);
       setYears(nextYears);
       setYear(chosenYear);
-      setRows(await api.loadYear(chosenYear));
-      const [nextProfiles, nextRules, nextGroups, nextViews] = await Promise.all([
-        api.profiles(), api.rules(), api.groupEditor(), api.views(),
+      await loadRows(chosenYear);
+      const [nextProfiles, nextRules, nextViews] = await Promise.all([
+        api.profiles(), api.rules(), api.views(),
       ]);
+      await loadGroups(chosenYear);
       setProfiles(nextProfiles);
       setRules(nextRules);
-      setGroups(nextGroups);
-      setGroupText(JSON.stringify(nextGroups, null, 2));
       setViews(nextViews);
       setProfileName(nextProfiles[0]?.name ?? '');
-      setAnalysis(await api.analyze(groupBy));
+      setAnalysis(await api.analyze(groupByRef.current));
     } catch (cause) {
       setError(errorText(cause));
     } finally {
       setBusy(false);
     }
-  }, [groupBy]);
+  }, [loadGroups, loadRows]);
 
   useEffect(() => { void refresh(); }, [refresh]);
 
@@ -80,21 +106,45 @@ export function useWorkspace() {
   const selectYear = async (selectedYear: number) => {
     setYear(selectedYear);
     try {
-      setRows(await api.loadYear(selectedYear));
+      await loadRows(selectedYear);
+      await loadGroups(selectedYear);
     } catch (cause) {
       setError(errorText(cause));
     }
   };
 
-  const persistRows = async (next: Transaction[]) => {
+  const persistRows = (next: Transaction[]) => {
     setRows(next);
     setError('');
-    try {
-      await api.saveYear(year, next);
-      setNotice('Saved');
-    } catch (cause) {
-      setError(errorText(cause));
-    }
+    const targetYear = year;
+    const generation = saveGeneration.current;
+    const inYear = (row: Transaction) => Number(row.date.slice(0, 4)) === targetYear;
+    saveQueue.current = saveQueue.current.then(async () => {
+      // A failed save reloads from disk, so saves queued before it are stale.
+      if (generation !== saveGeneration.current) return;
+      const pending = next.filter(row => !movedRows.current.has(row));
+      try {
+        await api.saveYear(targetYear, savedRows.current, pending);
+        savedRows.current = pending.filter(inYear);
+        pending.filter(row => !inYear(row)).forEach(row => movedRows.current.add(row));
+        setRows(current => current.filter(row => !movedRows.current.has(row)));
+        await loadGroups(targetYear);
+        setNotice('Saved');
+      } catch (cause) {
+        saveGeneration.current += 1;
+        setError(errorText(cause));
+        try {
+          savedRows.current = await api.loadYear(targetYear);
+          setRows(savedRows.current);
+          setYears(await api.years());
+        } catch (reloadCause) {
+          savedRows.current = [];
+          setRows([]);
+          setError(errorText(reloadCause));
+        }
+      }
+    });
+    return saveQueue.current;
   };
 
   const updateRow = (index: number, patch: Partial<Transaction>, isStaged = false) => {
@@ -192,11 +242,15 @@ export function useWorkspace() {
     setBusy(true);
     setError('');
     try {
-      const updated = await api.splitTransaction(year, rows, rowIndex, splitAmount, splitCategory);
+      await saveQueue.current;
+      const updated = await api.splitTransaction(year, savedRows.current, rows, rowIndex, splitAmount, splitCategory);
+      savedRows.current = updated;
       setRows(updated);
+      await loadGroups(year);
       setNotice('Saved');
       return true;
     } catch (cause) {
+      await loadRows(year).catch(() => undefined);
       setError(errorText(cause));
       return false;
     } finally {
@@ -208,13 +262,14 @@ export function useWorkspace() {
     setError('');
     setNotice('');
     try {
-      const saved = await api.saveGroupEditor(next);
+      const saved = await api.saveGroupEditor(year, groups, next);
       setGroups(saved);
       setGroupText(JSON.stringify(saved, null, 2));
       setNotice('Groups saved');
       return true;
     } catch (cause) {
       setError(errorText(cause));
+      await api.groupEditor(year).then(setGroups, () => undefined);
       return false;
     }
   };
@@ -243,27 +298,31 @@ export function useWorkspace() {
     setViews(next);
   };
 
-  const closeYear = async () => {
+  const lockYear = async () => {
     setError('');
     try {
-      await api.closeYear(year);
-      setNotice(`${year} closed`);
+      await api.lockYear(year);
+      setNotice(`${year} locked`);
       await refresh(year);
     } catch (cause) {
       setError(errorText(cause));
     }
   };
 
-  const reopenYear = async () => {
+  const unlockYear = async () => {
     setError('');
     try {
-      await api.reopenYear(year);
-      setNotice(`${year} reopened`);
+      await api.unlockYear(year);
+      setNotice(`${year} unlocked`);
       await refresh(year);
     } catch (cause) {
       setError(errorText(cause));
     }
   };
+
+  const selected = years.find(item => item.year === year);
+  const locked = selected?.locked ?? false;
+  const legacy = selected?.state === 'legacy';
 
   const needsAttention = useMemo(
     () => rows.filter(row => !row.category.trim()).length
@@ -272,13 +331,13 @@ export function useWorkspace() {
   );
 
   return {
-    info, years, year, rows, staged, parseErrors, profiles, rules, groups, groupText, views,
+    info, years, year, locked, legacy, rows, staged, parseErrors, profiles, rules, groups, groupText, views,
     analysis, profileName, profileTest, groupBy, chartType, busy, error, notice, needsAttention,
     setYear, setRows, setStaged, setParseErrors, setProfiles, setRules, setGroups, setGroupText,
     setViews, setProfileName, setProfileTest, setGroupBy, setChartType, setError, setNotice,
     refresh, runAnalysis, selectYear, persistRows, updateRow, importFile, testProfile, commitStaged,
-    applyRule, countRuleMatches, suggestRulePattern, splitRow, saveGroupEditor, saveConfig, saveView, closeYear,
-    reopenYear,
+    applyRule, countRuleMatches, suggestRulePattern, splitRow, saveGroupEditor, saveConfig, saveView, lockYear,
+    unlockYear,
   };
 }
 

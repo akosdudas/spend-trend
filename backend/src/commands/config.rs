@@ -1,6 +1,5 @@
 use crate::{
-    application::config as config_application,
-    domain::groups::{GroupEditor, GroupMap},
+    application::config as config_application, domain::groups::GroupEditor,
     storage::config as config_storage,
 };
 use serde_json::Value;
@@ -9,23 +8,18 @@ use tauri::State;
 use super::AppState;
 
 #[tauri::command]
-pub fn load_groups(state: State<'_, AppState>) -> Result<GroupMap, String> {
-    config_storage::load_groups(state.home()?)
+pub fn load_group_editor(year: i32, state: State<'_, AppState>) -> Result<GroupEditor, String> {
+    config_application::load_group_editor(state.home()?, year)
 }
 
 #[tauri::command]
-pub fn save_groups(groups: GroupMap, state: State<'_, AppState>) -> Result<(), String> {
-    config_storage::save_groups(state.home()?, &groups)
-}
-
-#[tauri::command]
-pub fn load_group_editor(state: State<'_, AppState>) -> Result<GroupEditor, String> {
-    config_application::load_group_editor(state.home()?)
-}
-
-#[tauri::command]
-pub fn save_group_editor(groups: Value, state: State<'_, AppState>) -> Result<GroupEditor, String> {
-    config_application::save_group_editor(state.home()?, &groups)
+pub fn save_group_editor(
+    year: i32,
+    base: Value,
+    groups: Value,
+    state: State<'_, AppState>,
+) -> Result<GroupEditor, String> {
+    config_application::save_group_editor(state.home()?, year, &base, &groups)
 }
 
 #[tauri::command]

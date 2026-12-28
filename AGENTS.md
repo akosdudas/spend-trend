@@ -14,7 +14,7 @@ A local, single-user household spending tracker (import bank CSVs → categorize
 |-------|-----|
 | Goals, principles, scope | `docs/specs/00-overview.md` |
 | Entities & relationships | `docs/specs/01-domain-model.md` |
-| Storage layout, year lifecycle, saving | `docs/specs/02-storage.md` |
+| Storage layout, year locking, saving | `docs/specs/02-storage.md` |
 | CSV import & bank-profile format | `docs/specs/03-import-and-profiles.md` |
 | Categorization rules | `docs/specs/04-categorization.md` |
 | Historical (aggregate) data | `docs/specs/05-historical-data.md` |

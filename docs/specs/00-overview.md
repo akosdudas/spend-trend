@@ -15,7 +15,8 @@ month-over-month and year-over-year, including spending versus income over multi
  years without maintenance.
 4. **Automatic but overridable.** Categorization runs automatically on import; every automatic
  decision can be changed by hand before it is saved.
-5. **Editable like a spreadsheet.** Stored data is edited freely afterward; nothing is locked.
+5. **Editable like a spreadsheet.** Stored data is edited freely afterward; a year is
+   read-only only while the user has locked it.
 6. **Small, direct desktop stack.** A Rust backend and TypeScript frontend run in a Tauri window;
  the app does not start a local web server.
 
@@ -24,7 +25,7 @@ month-over-month and year-over-year, including spending versus income over multi
 - Import bank CSVs of varying formats via per-bank, editable **profiles**.
 - **Automatically categorize** transactions by matching the description text (case-insensitive
  substring, longest match wins), with manual override per row.
-- Store recent data at **transaction level** (editable) and past data as **annual category sums**.
+- Store recent data at **transaction level** (editable) and past data as **annual category sums** (hand-written).
 - Provide **monthly and yearly** views per category and group, with month-over-month and
  year-over-year comparison.
 - Track **income alongside spending** for multi-year net/savings views.
@@ -48,7 +49,7 @@ month-over-month and year-over-year, including spending versus income over multi
 |------|--------|
 | `00-overview.md` | This document |
 | `01-domain-model.md` | Entities and relationships |
-| `02-storage.md` | On-disk layout, per-year files, year lifecycle, saving |
+| `02-storage.md` | On-disk layout, per-year files, year locking, saving |
 | `03-import-and-profiles.md` | CSV import, bank profiles, field reference |
 | `04-categorization.md` | Rules: substring match, skip, overrides, learning loop |
 | `05-historical-data.md` | Aggregate-only past years and how they coexist with transactions |

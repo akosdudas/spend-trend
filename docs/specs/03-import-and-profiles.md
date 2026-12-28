@@ -91,8 +91,8 @@ rows and are committed by appending.
  are discarded. Committing with some rows still **uncategorized** is allowed — they persist with
  a blank category and stay in the needs-attention filter to resolve later.
 
-Until commit, staged rows are in memory only. A staged row dated into a **closed** year triggers a
-warn + offer to reopen (or retarget), never a silent change (`02`).
+Until commit, staged rows are in memory only. A commit containing a row dated into a **locked** year is refused
+as a whole; unlock the year or change the date (`02`).
 
 ### 2.1 Foreign-currency rows
 

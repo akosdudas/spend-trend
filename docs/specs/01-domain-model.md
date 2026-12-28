@@ -58,20 +58,19 @@ value the list of expense categories that fold into it:
 - Anything unmapped folds into a default group (**Rest**) and is surfaced so it can be mapped.
 - The income/expense split for ratios comes from `type`, not from this map.
 
-**The map is scoped per year** — because each year throws off a few one-off categories (a
-specific trip, a one-off purchase) that must not accumulate in one eternal file:
+**Each year has its own map**, `data/<year>/groups.json`, because each year brings a few one-off
+categories (a specific trip, a one-off purchase) that must not pile up in one permanent file, and
+regrouping one year must not reshape the others. There is no shared map.
 
-- The shared `config/category-groups.json` is the **current working draft**, holding only
-  categories active in **open** years. Prune it freely.
-- **Closing** a year snapshots the current map to `data/<year>/groups.json` (sibling to
-  `summary.csv`), capturing how that year was grouped at the time.
-- **Fold resolution:** a **closed** year folds via its own `data/<year>/groups.json`; **open** and
-  **legacy** years (no snapshot) fold via the shared map; unmapped → Rest.
-- Regrouping a closed year is a local edit to *its* `groups.json` (1–2 lines) and reshapes only
-  that year. Reclassifying a recurring category across years means editing each year's snapshot it
-  appears in — scoped and explicit, never one silent edit that reshapes the whole timeline.
-- Snapshots are **never auto-overwritten** (see `02-storage.md`): closing preserves an existing
-  `groups.json`.
+- **Inheritance:** an expense category that a year uses but does not map takes its group from the
+  latest earlier year that maps it, or else the earliest later year.
+- **Persisting:** inherited entries are written into the year's `groups.json` when its transactions
+  are saved (import, edit, split) and when it is locked. Once written, changes to other years do not
+  affect them.
+- A **locked** year folds via its own `groups.json` only, with no inheritance.
+- A category mapped nowhere folds into **Rest**. Removing the mapping of a used category in an
+  unlocked year lets it be inherited again; to keep it in Rest, list it under `Rest`.
+- Changing how a recurring category is grouped across years means editing each year's map.
 
 ### 2.3 Transaction
 
