@@ -1,7 +1,10 @@
 use crate::domain::profile::{BankProfile, CategoryRule};
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
+use std::{
+    collections::BTreeSet,
+    path::{Path, PathBuf},
+};
 
 fn config_path(home: &Path, name: &str) -> PathBuf {
     home.join("config").join(name)
@@ -51,22 +54,163 @@ pub fn save_profiles(home: &Path, profiles: &[BankProfile]) -> Result<(), String
 }
 
 pub fn load_rules(home: &Path, prefix_error: bool) -> Result<Vec<CategoryRule>, String> {
-    let value = read_json(home, "rules.json", json!([]))?;
-    deserialize_ignoring_comment_keys(value).map_err(|error| {
-        if prefix_error {
-            format!("Invalid rules: {error}")
-        } else {
-            error
-        }
-    })
+    load_rules_snapshot(home, prefix_error).map(|(rules, _)| rules)
 }
 
+fn parse_rules(mut value: Value) -> Result<Vec<CategoryRule>, String> {
+    let entries = value.as_array_mut().ok_or("Rules must be a JSON array")?;
+    for item in entries {
+        if let Some(object) = item.as_object_mut() {
+            object.retain(|key, _| !key.starts_with('_'));
+        }
+    }
+    serde_json::from_value(value).map_err(|error| error.to_string())
+}
+
+// Keep the exact file bytes as a revision so edits made by hand or another app workflow cannot be
+// silently replaced by a stale rule operation.
+pub fn load_rules_snapshot(
+    home: &Path,
+    prefix_error: bool,
+) -> Result<(Vec<CategoryRule>, String), String> {
+    let path = config_path(home, "rules.json");
+    let loaded = super::atomic::read(&path, |bytes| {
+        let value: Value = serde_json::from_slice(bytes).map_err(|error| {
+            if prefix_error {
+                format!("Invalid rules: {error}")
+            } else {
+                error.to_string()
+            }
+        })?;
+        let rules = parse_rules(value).map_err(|error| {
+            if prefix_error {
+                format!("Invalid rules: {error}")
+            } else {
+                error
+            }
+        })?;
+        Ok((rules, bytes.to_vec()))
+    })?;
+    let Some((rules, raw)) = loaded else {
+        return Ok((Vec::new(), String::new()));
+    };
+    let revision = String::from_utf8(raw)
+        .map_err(|error| format!("{}: Invalid rules: {error}", path.display()))?;
+    Ok((rules, revision))
+}
+
+pub fn save_rules_if_revision(
+    home: &Path,
+    expected_revision: &str,
+    rules: &[CategoryRule],
+) -> Result<String, String> {
+    let (_, current_revision) = load_rules_snapshot(home, true)?;
+    if current_revision != expected_revision {
+        return Err("Categorization rules changed on disk since they were loaded. Nothing was saved; reload and try again.".into());
+    }
+    let mut bytes = serde_json::to_vec_pretty(rules).map_err(|error| error.to_string())?;
+    bytes.push(b'\n');
+    super::atomic::write(&config_path(home, "rules.json"), &bytes)?;
+    String::from_utf8(bytes).map_err(|error| error.to_string())
+}
+
+// Delete by the displayed global-list index. Removing from the JSON value, rather than
+// reserializing typed rules, keeps comments/extra keys on the remaining hand-edited entries.
+pub fn delete_rule_if_revision(
+    home: &Path,
+    expected_revision: &str,
+    index: usize,
+) -> Result<(Vec<CategoryRule>, String), String> {
+    let path = config_path(home, "rules.json");
+    let loaded = super::atomic::read(&path, |bytes| {
+        let value: Value = serde_json::from_slice(bytes).map_err(|error| error.to_string())?;
+        let rules =
+            parse_rules(value.clone()).map_err(|error| format!("Invalid rules: {error}"))?;
+        Ok((value, rules, bytes.to_vec()))
+    })?;
+    let Some((mut value, mut rules, raw)) = loaded else {
+        if expected_revision.is_empty() {
+            return Err("The selected rule no longer exists. Reload the Rules screen.".into());
+        }
+        return Err("Categorization rules changed on disk since they were loaded. Nothing was deleted; reload and try again.".into());
+    };
+    let current_revision = String::from_utf8(raw)
+        .map_err(|error| format!("{}: Invalid rules: {error}", path.display()))?;
+    if current_revision != expected_revision {
+        return Err("Categorization rules changed on disk since they were loaded. Nothing was deleted; reload and try again.".into());
+    }
+    if index >= rules.len() {
+        return Err("The selected rule no longer exists. Reload the Rules screen.".into());
+    }
+    rules.remove(index);
+    value
+        .as_array_mut()
+        .ok_or("Rules must be a JSON array")?
+        .remove(index);
+    let mut bytes = serde_json::to_vec_pretty(&value).map_err(|error| error.to_string())?;
+    bytes.push(b'\n');
+    super::atomic::write(&path, &bytes)?;
+    let revision = String::from_utf8(bytes).map_err(|error| error.to_string())?;
+    Ok((rules, revision))
+}
+
+#[cfg(test)]
 pub fn save_rules(home: &Path, rules: &[CategoryRule]) -> Result<(), String> {
     write_json(
         home,
         "rules.json",
         &serde_json::to_value(rules).map_err(|error| error.to_string())?,
     )
+}
+
+// The catalog's exact contents are returned as an opaque revision so callers can refuse to
+// overwrite a hand edit made after loading it. Missing files have an empty revision.
+pub fn load_group_catalog(home: &Path) -> Result<(Vec<String>, String), String> {
+    let path = config_path(home, "groups.json");
+    let raw = super::atomic::read(&path, |bytes| {
+        let _: Vec<String> = serde_json::from_slice(bytes)
+            .map_err(|error| format!("{}: Invalid groups.json: {error}", path.display()))?;
+        Ok(bytes.to_vec())
+    })?;
+    let Some(raw) = raw else {
+        return Ok((Vec::new(), String::new()));
+    };
+    let parsed: Vec<String> = serde_json::from_slice(&raw)
+        .map_err(|error| format!("{}: Invalid groups.json: {error}", path.display()))?;
+    let names = parsed
+        .into_iter()
+        .map(|name| name.trim().to_string())
+        .filter(|name| !name.is_empty())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let revision = String::from_utf8(raw)
+        .map_err(|error| format!("{}: groups.json is not UTF-8: {error}", path.display()))?;
+    Ok((names, revision))
+}
+
+pub fn save_group_catalog(
+    home: &Path,
+    expected_revision: &str,
+    names: &[String],
+) -> Result<String, String> {
+    let (_, current_revision) = load_group_catalog(home)?;
+    if current_revision != expected_revision {
+        return Err("Global groups changed on disk since they were loaded. Nothing was saved; reload and try again.".into());
+    }
+    let mut unique = BTreeSet::new();
+    for name in names {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err("A group name cannot be empty.".into());
+        }
+        unique.insert(name.to_string());
+    }
+    let names = unique.into_iter().collect::<Vec<_>>();
+    let mut bytes = serde_json::to_vec_pretty(&names).map_err(|error| error.to_string())?;
+    bytes.push(b'\n');
+    super::atomic::write(&config_path(home, "groups.json"), &bytes)?;
+    String::from_utf8(bytes).map_err(|error| error.to_string())
 }
 
 pub fn load_views(home: &Path) -> Result<Value, String> {
@@ -87,8 +231,11 @@ pub fn save_settings(home: &Path, settings: &Value) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{load_profiles, load_rules, save_profiles, write_json};
-    use crate::domain::profile::BankProfile;
+    use super::{
+        delete_rule_if_revision, load_profiles, load_rules, load_rules_snapshot, save_profiles,
+        write_json,
+    };
+    use crate::domain::profile::{BankProfile, CategoryRule};
     use serde_json::json;
 
     #[test]
@@ -146,5 +293,78 @@ mod tests {
         .unwrap();
         assert_eq!(value[0]["defaultCurrency"], "EUR");
         assert!(value[0].get("default_currency").is_none());
+    }
+
+    #[test]
+    fn deletion_removes_only_the_selected_duplicate_and_keeps_the_remaining_order_and_comments() {
+        let temp = tempfile::tempdir().unwrap();
+        write_json(
+            temp.path(),
+            "rules.json",
+            &json!([
+                {"_note":"first duplicate", "pattern":"market", "type":"expense", "category":"food"},
+                {"_note":"selected duplicate", "pattern":"market", "type":"expense", "category":"food"},
+                {"pattern":"later", "type":"income", "category":"salary"}
+            ]),
+        )
+        .unwrap();
+        let (_, revision) = load_rules_snapshot(temp.path(), true).unwrap();
+
+        let (remaining, next_revision) =
+            delete_rule_if_revision(temp.path(), &revision, 1).unwrap();
+        assert_eq!(
+            remaining,
+            vec![
+                CategoryRule {
+                    pattern: "market".into(),
+                    kind: "expense".into(),
+                    category: Some("food".into())
+                },
+                CategoryRule {
+                    pattern: "later".into(),
+                    kind: "income".into(),
+                    category: Some("salary".into())
+                },
+            ]
+        );
+        assert_ne!(next_revision, revision);
+        let saved: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(temp.path().join("config/rules.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(saved[0]["_note"], "first duplicate");
+        assert!(saved[1].get("_note").is_none());
+        assert_eq!(saved[1]["pattern"], "later");
+    }
+
+    #[test]
+    fn deletion_refuses_a_stale_rules_file_without_writing() {
+        let temp = tempfile::tempdir().unwrap();
+        write_json(
+            temp.path(),
+            "rules.json",
+            &json!([{"pattern":"old", "type":"expense", "category":"food"}]),
+        )
+        .unwrap();
+        let (_, revision) = load_rules_snapshot(temp.path(), true).unwrap();
+        let hand_edit =
+            "[\n  {\"pattern\":\"hand edit\",\"type\":\"expense\",\"category\":\"food\"}\n]\n";
+        std::fs::write(temp.path().join("config/rules.json"), hand_edit).unwrap();
+
+        let error = delete_rule_if_revision(temp.path(), &revision, 0).unwrap_err();
+        assert!(error.contains("changed on disk"));
+        assert_eq!(
+            std::fs::read_to_string(temp.path().join("config/rules.json")).unwrap(),
+            hand_edit
+        );
+    }
+
+    #[test]
+    fn deletion_from_a_missing_rules_file_does_not_create_a_file() {
+        let temp = tempfile::tempdir().unwrap();
+        assert!(delete_rule_if_revision(temp.path(), "", 0)
+            .unwrap_err()
+            .contains("no longer exists"));
+        assert!(!temp.path().join("config/rules.json").exists());
     }
 }

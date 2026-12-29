@@ -10,6 +10,9 @@ to groups and feeds the same analysis as transaction data — only the time gran
 (annual, no month). Grouping is scoped per year: each year folds via its own
 `data/<year>/groups.json` (`01-domain-model.md`).
 
+In the app, a legacy year is shown on the Transactions screen as its annual summary (`07`). There
+is no separate historical screen; cross-year comparison is done through the analysis views.
+
 ## 2. Storage
 
 A legacy year is a `data/<year>/` folder with a `summary.csv` and no `transactions.csv`. The app
@@ -23,14 +26,18 @@ income,salary,EUR,110000
 ```
 
 - `category` folds to a group when rolling up; income stays by category.
+- Amounts are analytical totals: ordinary spending and income are positive; a net expense refund
+  or income reversal is negative. Transaction years retain signed cash-flow amounts instead;
+  analysis reconciles the two representations (`06-analysis.md`).
 - `currency` tags the row and is never converted. A category present in two currencies in one
   year has one row per currency.
 - Hand-written, one `summary.csv` per year; this is the source of truth for that year. No
   bulk-import format.
 
-On load: categories not covered by the year's grouping (`01-domain-model.md`) fold into the default
-group and are surfaced; non-numeric cells are reported and skipped. A legacy year has its own
-`groups.json` and can be locked like any other (`02-storage.md`).
+On load: categories not covered by the year's grouping (`01-domain-model.md`) are surfaced as
+unmapped, not assigned to a default group; non-numeric cells are reported and skipped. A legacy
+year has its own `groups.json` and can be locked like any other (`02-storage.md`). Its group names
+belong to the global set, but its assignments change only through an explicit edit of that year.
 
 ## 3. Coexistence with transaction years
 

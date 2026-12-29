@@ -1,30 +1,44 @@
 import { invoke } from '@tauri-apps/api/core';
-import type { AnalysisRow, AppInfo, ApplyRuleResult, BankProfile, CategoryRule, GroupEditor, HistoricalSummary, ParseResult, RuleMatchCounts, SavedView, Transaction, YearInfo } from './types';
+import type { AnalysisFilterOptions, AnalysisFilters, AnalysisRow, AppInfo, ApplyRuleResult, BankProfile, CategoryRule, GroupAssignment, GroupCatalog, GroupView, HistoricalSummary, ImportPreview, RuleMatchCounts, RuleSet, SavedView, Transaction, YearInfo } from './types';
 
 export const api = {
   info: () => invoke<AppInfo>('app_info'),
   years: () => invoke<YearInfo[]>('list_years'),
   loadYear: (year: number) => invoke<Transaction[]>('load_year', { year }),
-  saveYear: (year: number, baseRows: Transaction[], rows: Transaction[]) => invoke<void>('save_year', { year, baseRows, rows }),
+  saveYear: (year: number, baseRows: Transaction[], rows: Transaction[]) =>
+    invoke<void>('save_year', { year, baseRows, rows }),
   commitRows: (rows: Transaction[]) => invoke<void>('commit_rows', { rows }),
-  importCsv: (profileName: string, bytes: number[]) => invoke<ParseResult>('import_csv', { profileName, bytes }),
+  importCsv: (profileName: string, bytes: number[]) => invoke<ImportPreview>('import_csv', { profileName, bytes }),
+  importCsvFile: (path: string, profileName: string) => invoke<ImportPreview>('import_csv_file', { path, profileName }),
+  suggestImportProfile: (path: string) => invoke<string | null>('suggest_import_profile', { path }),
+  chooseImportFiles: () => invoke<string[]>('choose_import_files'),
   profiles: () => invoke<BankProfile[]>('load_profiles'),
   saveProfiles: (profiles: BankProfile[]) => invoke<void>('save_profiles', { profiles }),
-  rules: () => invoke<CategoryRule[]>('load_rules'),
-  saveRules: (rules: CategoryRule[]) => invoke<void>('save_rules', { rules }),
-  groupEditor: (year: number) => invoke<GroupEditor>('load_group_editor', { year }),
-  saveGroupEditor: (year: number, base: GroupEditor, groups: GroupEditor) => invoke<GroupEditor>('save_group_editor', { year, base, groups }),
+  rules: () => invoke<RuleSet>('load_rules'),
+  saveRules: (rules: CategoryRule[], expectedRevision: string) => invoke<RuleSet>('save_rules', { rules, expectedRevision }),
+  deleteRule: (index: number, expectedRevision: string) => invoke<RuleSet>('delete_rule', { index, expectedRevision }),
+  groupView: (year: number) => invoke<GroupView>('load_group_editor', { year }),
+  globalGroups: () => invoke<GroupCatalog>('load_global_groups'),
+  saveGlobalGroups: (names: string[], expectedRevision: string) => invoke<GroupCatalog>('save_global_groups', { names, expectedRevision }),
+  assignGroups: (year: number, assignments: GroupAssignment[], expectedMap: Record<string, string>, catalogRevision: string) =>
+    invoke<GroupView>('assign_groups', { year, assignments, expectedMap, catalogRevision }),
+  removeCategory: (year: number, category: string, expectedMap: Record<string, string>) => invoke<GroupView>('remove_category', { year, category, expectedMap }),
+  copyPreviousCategories: (year: number, expectedMap: Record<string, string>) => invoke<GroupView>('copy_previous_categories', { year, expectedMap }),
+  renameCategory: (year: number, from: string, to: string, updateMatchingRules: boolean, baseRows: Transaction[], baseGroups: Record<string, string>, baseRules: CategoryRule[], baseRulesRevision: string) =>
+    invoke<RuleSet>('rename_category', { year, from, to, updateMatchingRules, baseRows, baseGroups, baseRules, baseRulesRevision }),
+  groupSuggestion: (year: number, category: string) => invoke<string | null>('group_suggestion', { year, category }),
   views: () => invoke<SavedView[]>('load_views'),
   saveViews: (views: SavedView[]) => invoke<void>('save_views', { views }),
-  analyze: (groupBy: string) => invoke<AnalysisRow[]>('analyze', { groupBy }),
+  analyze: (groupBy: string, filters: AnalysisFilters) => invoke<AnalysisRow[]>('analyze', { groupBy, filters }),
+  analysisFilterOptions: () => invoke<AnalysisFilterOptions>('analysis_filter_options'),
   summary: (year: number) => invoke<HistoricalSummary[]>('load_summary', { year }),
   summaryWarnings: (year: number) => invoke<string[]>('summary_warnings', { year }),
   lockYear: (year: number) => invoke<void>('lock_year', { year }),
   unlockYear: (year: number) => invoke<void>('unlock_year', { year }),
-  applyRuleToStaged: (pattern: string, kind: CategoryRule['type'], category: string | null, saveRule: boolean, rows: Transaction[]) =>
-    invoke<ApplyRuleResult>('apply_rule_to_staged', { pattern, kind, category, saveRule, rows }),
-  countRuleMatches: (year: number, pattern: string, staged: Transaction[]) =>
-    invoke<RuleMatchCounts>('count_rule_matches', { year, pattern, staged }),
+  applyRuleToStaged: (pattern: string, kind: CategoryRule['type'], category: string | null, saveRule: boolean, expectedRevision: string, rows: Transaction[]) =>
+    invoke<ApplyRuleResult>('apply_rule_to_staged', { pattern, kind, category, saveRule, expectedRevision, rows }),
+  countRuleMatches: (year: number, pattern: string, type: CategoryRule['type'], staged: Transaction[]) =>
+    invoke<RuleMatchCounts>('count_rule_matches', { year, pattern, kind: type, staged }),
   rulePatternSuggestion: (description: string) =>
     invoke<string>('rule_pattern_suggestion', { description }),
   splitTransaction: (year: number, baseRows: Transaction[], rows: Transaction[], rowIndex: number, splitAmount: string, splitCategory: string) =>

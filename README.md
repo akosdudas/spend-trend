@@ -75,7 +75,7 @@ Build a macOS app bundle:
 make build
 ```
 
-Once running, import a bank CSV under a bank profile (Data screen), set up categorization rules
+Once running, set up a bank profile (Settings screen), import bank CSVs (Transactions screen), set up categorization rules
 (Rules screen), and explore spend on the Dashboard and Analyze screens. Existing CSV/JSON data
 homes remain readable in place; no conversion is needed.
 

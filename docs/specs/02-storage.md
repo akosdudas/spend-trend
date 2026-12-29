@@ -24,7 +24,8 @@ repo (resolution in `08-tech-stack.md`). The repo ships no config or data.
   config/
     bank-profiles.json     # parsing profiles
     rules.json             # categorization rules (pattern → type[income/expense/skip] + category)
-    saved-views.json       # saved analysis views
+    groups.json            # global expense group names
+    saved-views.json       # saved analysis views and editable built-in dashboard view
     settings.json          # small app settings
   data/
     2019/
@@ -40,7 +41,15 @@ repo (resolution in `08-tech-stack.md`). The repo ships no config or data.
 ```
 
 - `config/` is small hand-editable JSON; `data/` is one folder per year.
+- The editable built-in dashboard visualization is stored in `saved-views.json` with
+  `builtIn: "spending-by-category"`; it is omitted from the user's saved-view list.
 - No staging, archive, or backup directories.
+
+**`config/groups.json`** is a JSON array of distinct, nonblank global group names, for example
+`["Housing", "Trips"]`. Names remain available even when no year uses them. On load the available
+set also includes every group name found in the existing year maps, including locked and legacy
+years; on the next global-group save those names are preserved in the catalog. This supports existing
+data homes and hand-edited maps without rewriting any year or altering historical assignments.
 
 ## 3. The per-year files
 
@@ -51,13 +60,19 @@ repo (resolution in `08-tech-stack.md`). The repo ships no config or data.
   order never matters and hand-edited files are normalized.
 - A row's year (folder) is its `date`'s year; an import spanning a year boundary writes into two
   folders.
+- A commit into a year with no folder **creates** `data/<year>/` with its `transactions.csv` and
+  `groups.json`. There is no explicit "new year" step.
+- A legacy year (`summary.csv`, no `transactions.csv`) cannot receive rows; a commit that would
+  add a row to one is refused as a whole (`05`).
 - No id/hash column (no dedup); no group column (derived).
 
 **`summary.csv`** (legacy years) — annual sums, rows of `type,category,currency,amount` (year is
 the folder). Hand-written; the app never generates it. Ignored when the folder has a
 `transactions.csv`.
 
-**`groups.json`** — the year's `category → group` map, group-first (`01-domain-model.md`).
+**`groups.json`** — the year's `category → group` map, group-first (`01-domain-model.md`). It holds the
+year's set-up expense categories and their assignments. Used categories without an assignment remain
+visible through the year's rows and can be saved; locking requires their assignments to be completed.
 
 **`locked`** — empty marker file. Its presence locks the year.
 
@@ -68,12 +83,11 @@ All are plain files, editable outside the app; changes are picked up on next loa
 Any year with data is unlocked or locked. Locking is optional and never prompted. Its purpose is to
 prevent accidental changes to settled data.
 
-- **Lock** — persists the year's inherited group entries (`01-domain-model.md`), then creates
-  `locked`.
+- **Lock** — refused while any used expense category lacks a group (`01-domain-model.md`), naming the
+  category; otherwise creates `locked`.
 - **Unlock** — removes `locked`. Nothing else changes.
 - While locked, the app refuses every change to the year's transactions and group map, including
-  imports into it and rows moved into it by a date edit. The refusal happens before anything is
-  written.
+  imports into it. The refusal happens before anything is written.
 - Locking never changes what analysis reads: transactions stay in full detail.
 - The lock guards against changes made in the app, not edits to the files themselves.
 
@@ -89,8 +103,9 @@ incomplete while the app runs.
   before the error is shown with the file path.
 - **Strict loading:** a transaction or summary file with an incomplete row, or a transaction file
   without its header columns, is an error, never partial data.
-- **No silent overwrite:** saving edits to a year's transactions or group map is refused when the
-  file no longer matches what was loaded. Import re-reads the file just before appending.
+- **No silent overwrite:** saving edits to a year's transactions or group map, global groups, or rules
+  is refused when the file no longer matches what was loaded. Import re-reads the file just before
+  appending.
 - Everything needed for a save is read and validated before the first file is written.
 - Conflict copies made by a sync client are ignored; merging them is the user's job.
 - No app-managed backups. Files are plain text; external version history is the user's

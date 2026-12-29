@@ -3,7 +3,7 @@ use chrono::{NaiveDate, NaiveDateTime};
 use csv::ReaderBuilder;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
-use std::str::FromStr;
+use std::{collections::HashSet, str::FromStr};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -21,7 +21,7 @@ pub struct BankProfile {
     pub description_columns: Vec<String>,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct CategoryRule {
     pub pattern: String,
@@ -133,9 +133,12 @@ pub fn parse_csv(
             } else {
                 "income"
             };
-            let (kind, category) = match best_matching_rule(rules, &description) {
+            let (kind, category) = match best_matching_rule(rules, &description, default_kind) {
                 Some(rule) if rule.kind == "skip" => ("skip".to_string(), String::new()),
-                Some(rule) => (rule.kind.clone(), rule.category.clone().unwrap_or_default()),
+                Some(rule) => (
+                    default_kind.to_string(),
+                    rule.category.clone().unwrap_or_default(),
+                ),
                 None => (default_kind.to_string(), String::new()),
             };
             Ok(Transaction {
@@ -159,9 +162,102 @@ pub fn parse_csv(
     Ok(result)
 }
 
+/// Suggest a profile only when its configured columns are present and it is the unique match.
+/// No profile or path history is consulted.
+pub fn suggest_profile(profiles: &[BankProfile], bytes: &[u8]) -> Option<String> {
+    let text = String::from_utf8_lossy(bytes)
+        .trim_start_matches('\u{feff}')
+        .to_string();
+    let mut matched = None;
+
+    for profile in profiles {
+        let Some(delimiter) = profile.delimiter.as_bytes().first().copied() else {
+            continue;
+        };
+        let mut reader = ReaderBuilder::new()
+            .delimiter(delimiter)
+            .from_reader(text.as_bytes());
+        let Ok(headers) = reader.headers() else {
+            continue;
+        };
+        let headers = headers.iter().collect::<HashSet<_>>();
+        let mut columns =
+            HashSet::from([profile.date_column.as_str(), profile.amount_column.as_str()]);
+        if let Some(column) = profile.currency_column.as_deref() {
+            columns.insert(column);
+        }
+        columns.extend(profile.description_columns.iter().map(String::as_str));
+
+        if !columns.iter().all(|column| headers.contains(column)) {
+            continue;
+        }
+
+        if matched.is_some() {
+            return None;
+        }
+        matched = Some(profile.name.clone());
+    }
+
+    matched
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{normalize_cell, parse_amount, parse_csv, BankProfile, CategoryRule};
+    use super::{
+        normalize_cell, parse_amount, parse_csv, suggest_profile, BankProfile, CategoryRule,
+    };
+
+    fn profile(name: &str, delimiter: &str, description_columns: &[&str]) -> BankProfile {
+        BankProfile {
+            name: name.into(),
+            default_currency: "EUR".into(),
+            currency_column: None,
+            delimiter: delimiter.into(),
+            date_column: "Date".into(),
+            date_format: "%Y-%m-%d".into(),
+            amount_column: "Amount".into(),
+            decimal_separator: ",".into(),
+            description_columns: description_columns
+                .iter()
+                .map(|column| (*column).into())
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn profile_suggestion_uses_a_unique_complete_header_match() {
+        let profiles = vec![
+            profile("Bank A", ";", &["Description"]),
+            profile("Bank B", ",", &["Description"]),
+        ];
+        assert_eq!(
+            suggest_profile(&profiles, b"Date;Amount;Description\n"),
+            Some("Bank A".into())
+        );
+    }
+
+    #[test]
+    fn profile_suggestion_leaves_ambiguous_complete_matches_unselected() {
+        let less_specific = profile("Basic", ";", &[]);
+        let more_specific = profile("Detailed", ";", &["Description"]);
+        assert_eq!(
+            suggest_profile(
+                &[less_specific.clone(), more_specific],
+                b"Date;Amount;Description\n"
+            ),
+            None
+        );
+        assert_eq!(
+            suggest_profile(&[less_specific.clone(), less_specific], b"Date;Amount\n"),
+            None
+        );
+    }
+
+    #[test]
+    fn profile_suggestion_requires_all_configured_columns() {
+        let profiles = vec![profile("Bank A", ";", &["Description"])];
+        assert_eq!(suggest_profile(&profiles, b"Date;Amount;Memo\n"), None);
+    }
 
     #[test]
     fn amount_parser_handles_decimal_separator_and_currency_noise() {
@@ -211,6 +307,39 @@ mod tests {
         assert_eq!(result.rows[0].category, "food");
         assert_eq!(result.rows[0].amount, "-12.5");
         assert_eq!(result.errors[0].line_number, 3);
+    }
+
+    #[test]
+    fn csv_import_uses_amount_sign_before_applying_type_specific_rules() {
+        let profile = BankProfile {
+            name: "Sample".into(),
+            default_currency: "EUR".into(),
+            currency_column: None,
+            delimiter: ";".into(),
+            date_column: "Date".into(),
+            date_format: "%Y-%m-%d".into(),
+            amount_column: "Amount".into(),
+            decimal_separator: ",".into(),
+            description_columns: vec!["Description".into()],
+        };
+        let rules = vec![
+            CategoryRule {
+                pattern: "employer".into(),
+                kind: "income".into(),
+                category: Some("Employer A".into()),
+            },
+            CategoryRule {
+                pattern: "employer".into(),
+                kind: "expense".into(),
+                category: Some("reimbursement".into()),
+            },
+        ];
+        let input = "Date;Amount;Description\n2025-01-03;100;Employer\n2025-01-04;-25;Employer\n";
+        let result = parse_csv(&profile, input.as_bytes(), &rules).unwrap();
+        assert_eq!(result.rows[0].kind, "income");
+        assert_eq!(result.rows[0].category, "Employer A");
+        assert_eq!(result.rows[1].kind, "expense");
+        assert_eq!(result.rows[1].category, "reimbursement");
     }
 
     #[test]

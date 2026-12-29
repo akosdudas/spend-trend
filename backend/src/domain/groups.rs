@@ -1,8 +1,16 @@
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub type GroupMap = BTreeMap<String, String>;
-pub type GroupEditor = BTreeMap<String, Vec<String>>;
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct GroupAssignment {
+    pub year: i32,
+    pub category: String,
+    pub group: String,
+}
 
 pub fn to_flat(value: &Value) -> Result<GroupMap, String> {
     let object = value.as_object().ok_or("Groups must be a JSON object")?;
@@ -24,37 +32,64 @@ pub fn to_flat(value: &Value) -> Result<GroupMap, String> {
     Ok(flat)
 }
 
-pub fn from_flat(flat: &GroupMap) -> GroupEditor {
-    let mut groups: GroupEditor = BTreeMap::new();
-    for (category, group) in flat {
-        groups
-            .entry(group.clone())
-            .or_default()
-            .push(category.clone());
-    }
-    groups
-}
-
 pub fn to_disk(flat: &GroupMap) -> Value {
-    serde_json::to_value(from_flat(flat)).unwrap_or_else(|_| Value::Object(Map::new()))
+    let mut groups: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    for (category, group) in flat {
+        groups.entry(group).or_default().push(category);
+    }
+    serde_json::to_value(groups).unwrap_or_else(|_| Value::Object(Map::new()))
 }
 
-pub fn inherited(own: &GroupMap, used: &[String], sources: &[GroupMap]) -> GroupMap {
+pub fn assign(map: &mut GroupMap, assignments: &[GroupAssignment]) -> Result<(), String> {
+    for assignment in assignments {
+        let category = assignment.category.trim();
+        let group = assignment.group.trim();
+        if category.is_empty() {
+            return Err("A category name cannot be empty.".into());
+        }
+        if group.is_empty() {
+            return Err(format!("Choose a group for {category}."));
+        }
+        map.insert(category.to_string(), group.to_string());
+    }
+    Ok(())
+}
+
+pub fn missing(used: &[String], map: &GroupMap) -> Vec<String> {
     used.iter()
-        .filter(|category| !category.trim().is_empty() && !own.contains_key(*category))
-        .filter_map(|category| {
-            sources
-                .iter()
-                .find_map(|source| source.get(category))
-                .map(|group| (category.clone(), group.clone()))
-        })
+        .filter(|category| !map.contains_key(*category))
+        .cloned()
+        .collect::<BTreeSet<_>>()
+        .into_iter()
         .collect()
+}
+
+// Renaming into an existing category merges into it: the target keeps its own group.
+pub fn rename_category(map: &mut GroupMap, from: &str, to: &str) {
+    if let Some(group) = map.remove(from) {
+        map.entry(to.to_string()).or_insert(group);
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{from_flat, inherited, to_disk, to_flat, GroupMap};
+    use super::{assign, missing, rename_category, to_disk, to_flat, GroupAssignment, GroupMap};
     use serde_json::json;
+
+    fn map(entries: &[(&str, &str)]) -> GroupMap {
+        entries
+            .iter()
+            .map(|(category, group)| (category.to_string(), group.to_string()))
+            .collect()
+    }
+
+    fn assignment(category: &str, group: &str) -> GroupAssignment {
+        GroupAssignment {
+            year: 2026,
+            category: category.into(),
+            group: group.into(),
+        }
+    }
 
     #[test]
     fn group_first_json_round_trips_to_category_lookup() {
@@ -65,15 +100,6 @@ mod tests {
     }
 
     #[test]
-    fn flat_group_map_has_sorted_categories_for_the_editor() {
-        let flat = GroupMap::from([
-            ("rent".into(), "Housing".into()),
-            ("utilities".into(), "Housing".into()),
-        ]);
-        assert_eq!(from_flat(&flat)["Housing"], vec!["rent", "utilities"]);
-    }
-
-    #[test]
     fn group_editor_rejects_non_object_and_non_text_categories() {
         assert!(to_flat(&json!(["not", "an object"])).is_err());
         assert!(to_flat(&json!({"Housing": ["rent", 3]})).is_err());
@@ -81,27 +107,38 @@ mod tests {
     }
 
     #[test]
-    fn inheritance_takes_the_first_source_that_maps_a_used_category() {
-        let own = GroupMap::from([("rent".into(), "Housing".into())]);
-        let nearest = GroupMap::from([("fuel".into(), "Car".into())]);
-        let farther = GroupMap::from([
-            ("fuel".into(), "Transport".into()),
-            ("trip".into(), "Travel".into()),
-        ]);
-        let used = vec![
-            "rent".into(),
-            "fuel".into(),
-            "trip".into(),
-            "unknown".into(),
-            " ".into(),
-        ];
-        let added = inherited(&own, &used, &[nearest, farther]);
+    fn assignments_set_groups_and_reject_blank_names() {
+        let mut current = map(&[("rent", "Living")]);
+        assign(
+            &mut current,
+            &[
+                assignment("rent", "Housing"),
+                assignment("trip", " Travel "),
+            ],
+        )
+        .unwrap();
+        assert_eq!(current, map(&[("rent", "Housing"), ("trip", "Travel")]));
+        assert!(assign(&mut current, &[assignment("fuel", " ")]).is_err());
+        assert!(assign(&mut current, &[assignment(" ", "Car")]).is_err());
+    }
+
+    #[test]
+    fn missing_lists_used_categories_without_a_group_once() {
+        let current = map(&[("rent", "Housing")]);
+        let used = vec!["trip".into(), "rent".into(), "trip".into()];
+        assert_eq!(missing(&used, &current), vec!["trip"]);
+    }
+
+    #[test]
+    fn renaming_a_category_keeps_its_group_or_merges_into_an_existing_one() {
+        let mut current = map(&[("trip", "Travel"), ("holiday", "Leisure")]);
+        rename_category(&mut current, "trip", "trip-xz");
         assert_eq!(
-            added,
-            GroupMap::from([
-                ("fuel".into(), "Car".into()),
-                ("trip".into(), "Travel".into())
-            ])
+            current,
+            map(&[("trip-xz", "Travel"), ("holiday", "Leisure")])
         );
+
+        rename_category(&mut current, "trip-xz", "holiday");
+        assert_eq!(current, map(&[("holiday", "Leisure")]));
     }
 }

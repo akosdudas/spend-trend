@@ -1,7 +1,6 @@
-export type Screen = 'Dashboard' | 'Analyze' | 'Data' | 'Profiles' | 'Rules' | 'Groups' | 'Historical' | 'Settings';
+export type Screen = 'Dashboard' | 'Analyze' | 'Transactions' | 'Rules' | 'Settings';
 
 export const screens: Array<{ name: Screen; icon: string }> = [
-  { name: 'Dashboard', icon: '▦' }, { name: 'Analyze', icon: '⌕' }, { name: 'Data', icon: '▤' },
-  { name: 'Profiles', icon: '◉' }, { name: 'Rules', icon: '⌘' }, { name: 'Groups', icon: '◎' },
-  { name: 'Historical', icon: '◷' }, { name: 'Settings', icon: '⚙' },
+  { name: 'Dashboard', icon: '▦' }, { name: 'Analyze', icon: '⌕' }, { name: 'Transactions', icon: '▤' },
+  { name: 'Rules', icon: '⌘' }, { name: 'Settings', icon: '⚙' },
 ];

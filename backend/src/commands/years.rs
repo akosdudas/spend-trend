@@ -43,6 +43,31 @@ pub fn lock_year(year: i32, state: State<'_, AppState>) -> Result<(), String> {
 }
 
 #[tauri::command]
+pub fn rename_category(
+    year: i32,
+    from: String,
+    to: String,
+    update_matching_rules: bool,
+    base_rows: Vec<Transaction>,
+    base_groups: std::collections::BTreeMap<String, String>,
+    base_rules: Vec<crate::domain::profile::CategoryRule>,
+    base_rules_revision: String,
+    state: State<'_, AppState>,
+) -> Result<crate::application::config::RuleSet, String> {
+    year_application::rename_category(
+        state.home()?,
+        year,
+        &from,
+        &to,
+        update_matching_rules,
+        &base_rows,
+        &base_groups,
+        &base_rules,
+        &base_rules_revision,
+    )
+}
+
+#[tauri::command]
 pub fn unlock_year(year: i32, state: State<'_, AppState>) -> Result<(), String> {
     year_application::unlock_year(state.home()?, year)
 }

@@ -1,5 +1,9 @@
 use crate::{
-    application::config as config_application, domain::groups::GroupEditor,
+    application::{
+        config as config_application,
+        grouping::{GroupCatalog, GroupView},
+    },
+    domain::groups::GroupAssignment,
     storage::config as config_storage,
 };
 use serde_json::Value;
@@ -8,18 +12,67 @@ use tauri::State;
 use super::AppState;
 
 #[tauri::command]
-pub fn load_group_editor(year: i32, state: State<'_, AppState>) -> Result<GroupEditor, String> {
+pub fn load_group_editor(year: i32, state: State<'_, AppState>) -> Result<GroupView, String> {
     config_application::load_group_editor(state.home()?, year)
 }
 
 #[tauri::command]
-pub fn save_group_editor(
+pub fn assign_groups(
     year: i32,
-    base: Value,
-    groups: Value,
+    assignments: Vec<GroupAssignment>,
+    expected_map: std::collections::BTreeMap<String, String>,
+    catalog_revision: String,
     state: State<'_, AppState>,
-) -> Result<GroupEditor, String> {
-    config_application::save_group_editor(state.home()?, year, &base, &groups)
+) -> Result<GroupView, String> {
+    config_application::assign_groups(
+        state.home()?,
+        year,
+        &assignments,
+        &expected_map,
+        &catalog_revision,
+    )
+}
+
+#[tauri::command]
+pub fn load_global_groups(state: State<'_, AppState>) -> Result<GroupCatalog, String> {
+    config_application::load_global_groups(state.home()?)
+}
+
+#[tauri::command]
+pub fn save_global_groups(
+    names: Vec<String>,
+    expected_revision: String,
+    state: State<'_, AppState>,
+) -> Result<GroupCatalog, String> {
+    config_application::save_global_groups(state.home()?, &names, &expected_revision)
+}
+
+#[tauri::command]
+pub fn remove_category(
+    year: i32,
+    category: String,
+    expected_map: std::collections::BTreeMap<String, String>,
+    state: State<'_, AppState>,
+) -> Result<GroupView, String> {
+    config_application::remove_category(state.home()?, year, &category, &expected_map)
+}
+
+#[tauri::command]
+pub fn copy_previous_categories(
+    year: i32,
+    expected_map: std::collections::BTreeMap<String, String>,
+    state: State<'_, AppState>,
+) -> Result<GroupView, String> {
+    config_application::copy_previous_categories(state.home()?, year, &expected_map)
+}
+
+#[tauri::command]
+pub fn group_suggestion(
+    year: i32,
+    category: String,
+    state: State<'_, AppState>,
+) -> Result<Option<String>, String> {
+    config_application::group_suggestion(state.home()?, year, &category)
 }
 
 #[tauri::command]
@@ -48,6 +101,7 @@ pub fn apply_rule_to_staged(
     kind: String,
     category: Option<String>,
     save_rule: bool,
+    expected_revision: String,
     rows: Vec<crate::domain::transaction::Transaction>,
     state: State<'_, AppState>,
 ) -> Result<config_application::ApplyRuleResult, String> {
@@ -58,6 +112,7 @@ pub fn apply_rule_to_staged(
         &kind,
         category,
         save_rule,
+        &expected_revision,
     )
 }
 
@@ -65,10 +120,11 @@ pub fn apply_rule_to_staged(
 pub fn count_rule_matches(
     year: i32,
     pattern: String,
+    kind: String,
     staged: Vec<crate::domain::transaction::Transaction>,
     state: State<'_, AppState>,
 ) -> Result<config_application::RuleMatchCounts, String> {
-    config_application::count_rule_matches(state.home()?, year, &pattern, &staged)
+    config_application::count_rule_matches(state.home()?, year, &pattern, &kind, &staged)
 }
 
 #[tauri::command]

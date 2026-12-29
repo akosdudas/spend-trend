@@ -1,7 +1,9 @@
 # 04 — Categorization
 
-Rules assign a `type` + `category` to a transaction by matching its description text. There is no
-vendor entity. Entities in `01-domain-model.md`; a rule is defined in `01`.
+Income and expense types are determined first from the amount sign. Rules then assign a category
+from the matching type's rule pool by matching description text. Global skip rules can mark either
+type to be dropped. There is no vendor entity. Entities in `01-domain-model.md`; a rule is defined
+in `01`.
 
 ## 1. Normalization (pre-match)
 
@@ -12,16 +14,17 @@ token (store numbers, POS-terminal variants, etc.), so there is nothing to strip
 
 Because a profile folds the bank's type/label column into `rawDescription` (`03`), a pattern
 can key on the nature of a row, not just the merchant: `salary` → an income category; `exchange` /
-`topup` / `internal transfer` → `type=skip`.
+`topup` / `internal transfer` → skip.
 
 ## 2. Matching — substring, longest wins
 
-- A rule **matches** when its normalized `pattern` is a **substring** of the normalized
- description.
+- A category rule is considered only when its type matches the row's amount-sign type. A skip rule
+  is considered for either type. A rule **matches** when its normalized `pattern` is a **substring**
+  of the normalized description.
 - If several rules match, the one with the **longest pattern** wins; ties break by order in
- `rules.json`.
-- The winner sets the row's `type` and (for income/expense) `category`, or — for `type=skip` —
- pre-marks the row to be dropped.
+  `rules.json`.
+- A winning income/expense rule assigns only its category; it does not change the row's type. A
+  winning skip rule pre-marks the row to be dropped.
 - No match → **uncategorized** (blank category), shown in the needs-attention filter.
 
 No fuzzy matching, scores, thresholds, or priority. Specificity is controlled by how long a
@@ -29,15 +32,22 @@ pattern is chosen to be.
 
 ### 2.1 Skip rules
 
-A `type=skip` rule pre-marks matching rows (transfers, savings moves, card-bill payments) to be
-dropped at commit. Skipped rows are not stored (`01`); they can be un-skipped in review, and a
-skip rule re-marks them on any re-import.
+A `type=skip` rule is global and pre-marks matching rows (transfers, savings moves, card-bill
+payments) to be dropped at commit, regardless of the amount sign. Skipped rows are not stored (`01`);
+they can be un-skipped in review, and a skip rule re-marks them on any re-import.
 
 ## 3. Category values
 
-`category` is free text. The UI shows categories already in use as guidance, but entering a new
-value is always allowed. No validity dates, no merge/split; an unused category simply drops out of
-the guidance. Rules deal only in categories — groups are an analytical fold-up (`01`).
+`category` is free text, scoped to the year where it is used or set up; entering a new value is
+always allowed. There are no global category entities or validity dates. Rules are global and target
+category text, so a rule can introduce its target in any imported year. Groups are an analytical
+fold-up (`01-domain-model.md`).
+
+Renaming an expense category in one year checks global expense rules for targets exactly matching
+the old category name. If any match, show them and offer to update all those targets to the new name
+or leave them unchanged; cancel leaves both the year and rules untouched. Explain that updated rules
+affect future imports into any year, not already committed rows. Other rule types and other years are
+never changed. Renaming into an existing category follows the same check.
 
 ## 4. Manual override
 
@@ -51,17 +61,27 @@ When the user categorizes a row no rule covered, the app offers **"make a rule f
 modal that:
 
 - pre-fills `pattern` with the normalized description; the user trims it to the stable token
- (e.g. `k-market`) and confirms `type` + `category`;
+  (e.g. `k-market`); a **Rule set** dropdown selects Income, Expense, or global Skip. Income and
+  Expense show a category dropdown limited to known categories in that pool; Skip has no category;
 - shows how many **staged** rows and selected-year committed rows the pattern would match, for
   awareness of over-broad patterns;
 - applies with one of two scopes: **these staged rows only** (apply now, do not save a rule), or
   **save the rule** (applies to these staged rows and all future imports).
 
-The count uses the same normalization and substring predicate as applying the selected rule to
-staged rows. An empty normalized pattern matches no rows.
+The count uses the same type scope, normalization, and substring predicate as applying the selected
+rule to staged rows. Skip rules count matches of either type. An empty normalized pattern matches no
+rows.
 
 Rules are never created silently. (Retroactively rewriting already-committed rows from a new rule
 is out of scope for v1; past rows are edited by hand.)
+
+The Rules screen is for reviewing and deleting saved rules, not editing or creating them
+(`07-ux.md`). To change a rule, delete it and make a replacement from a transaction or staged row.
+Category renaming may also explicitly update matching rule targets as described above.
+
+The category dropdown offers categories already known from the selected year's categories and rows,
+staged rows, or saved rules in that pool. Categories remain free text on transactions; create a new
+category there before targeting it from this dialog.
 
 ## 6. When rules run
 

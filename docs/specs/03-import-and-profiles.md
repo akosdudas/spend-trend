@@ -6,8 +6,8 @@ CSV ingestion and the bank-profile format. Entities in `01-domain-model.md`; cat
 ## 1. Bank profiles
 
 A `BankProfile` describes how to parse one bank's CSV format. Profiles are stored as JSON in
-`config/bank-profiles.json` in the data home (`08`), **edited by hand** using the field
-reference below. The app provides a **Test parse** action: point it at a sample CSV and it shows
+`config/bank-profiles.json` in the data home (`08`), managed in Settings (`07`) and **edited by hand**
+using the field reference below. The app provides a **Test parse** action: point it at a sample CSV and it shows
 the first rows *as the app would normalize them* (parsed date, signed amount, currency, assembled
 description) so a profile can be verified before importing for real. (No in-app column-mapping
 form — a handful of profiles are set up once, and the JSON + reference is enough.)
@@ -73,26 +73,40 @@ parse and noted in that profile's own entry.
 
 ## 2. Import
 
-Import is an action **inside the Data spreadsheet** (`07`), not a separate wizard or a stored
-batch. Imported rows appear as **staged rows in memory** on the same grid as recent committed
-rows and are committed by appending.
+Import is a **dialog** opened from the Transactions screen (`07`). Staging is never a commit: it
+is a confirmation of the profile mapping, followed by review and an explicit commit. There is no
+stored batch.
 
-1. **Add files** — one or more CSVs, each with a manually-selected profile (no auto-detection).
-2. **Parse + normalize** — per profile: signed `amount` (parsed via `decimalSeparator`), `date`
+1. **Choose files** — one or more CSVs, picked natively. Each file is listed by its full path.
+2. **Confirm profiles** — the app suggests a profile when every column configured by that profile
+  is present in the CSV headers and it is the unique complete match. Multiple matches or no complete match
+  leaves the profile unselected. The suggestion is visible and can be changed; no file paths or
+  previous choices are remembered. Staging is disabled until every file has a profile.
+3. **Stage** — per file, with its profile: signed `amount` (parsed via `decimalSeparator`), `date`
  (day only), assembled `rawDescription`, per-row `currency`, and a default `type` from the
  amount sign. A row whose amount fails to parse is **skipped and reported** in review, never
- silently accepted.
-3. **Auto-categorize** — run rules (`04`): set `type` + `category`, or pre-mark `type=skip`.
+ silently accepted. The amount sign determines `type`, then matching rules (`04`) assign a category
+ from that type's pool or pre-mark the row as `type=skip`.
+  Staged rows appear in memory in the Transactions screen's separate Staged review queue. Staging
+  selects that queue; switching to a year and back does not discard or commit staged edits.
+ A file that fails to parse is reported on its own row; other files still stage.
 4. **Review inline** — edit `category`/`type`, touch up `amount`, add `notes`, delete a row,
  rewrite a foreign-currency row, split a row, or make a rule from a row (`04`).
  Filter to **needs-attention** (uncategorized) to handle the bulk via rules and focus on the
  few unknowns. No per-row "done" gate.
 5. **Commit** — non-skipped rows are appended to the correct year file(s) by date; skipped rows
- are discarded. Committing with some rows still **uncategorized** is allowed — they persist with
- a blank category and stay in the needs-attention filter to resolve later.
+ are discarded. A target year with no data is created (`02`). A new expense category takes its group
+ from the nearest earlier year that maps the name; otherwise it is committed without a group and shows
+ as missing one on the Categories tab (`01`). Committing with some rows still **uncategorized** is
+ allowed — they persist with a blank category and stay in the needs-attention filter to resolve later.
 
-Until commit, staged rows are in memory only. A commit containing a row dated into a **locked** year is refused
-as a whole; unlock the year or change the date (`02`).
+**Duplicates.** Before staging, the dialog compares each file's dates with rows already in its
+target year(s) and shows a **warning** when they overlap (e.g. a file imported twice). The warning
+never blocks staging or commit; nothing is deduplicated (`01`).
+
+Until commit, staged rows are in memory only. A commit is refused as a whole when any target year
+is **locked** or a **legacy** year (no transactions can be added to it). The dialog flags these
+per file before commit; unlock the year or change the date (`02`).
 
 ### 2.1 Foreign-currency rows
 
@@ -122,6 +136,8 @@ The `amountColumn` is a **signed** number: **negative = expense, positive = inco
 configured); the per-row `type` default follows the sign, overridable in review. Number parsing
 keeps digits, the sign, and the profile's `decimalSeparator` and strips everything else (thousands
 separators, spaces, currency symbols, a leading `+`), then normalizes the decimal to a dot.
+The signed amount stays visible in staging and on committed transactions; committing or changing
+the type does not flip it. Analysis derives spending and income without changing it (`06-analysis.md`).
 
 ## 4. Income
 

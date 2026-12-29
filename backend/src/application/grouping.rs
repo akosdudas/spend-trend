@@ -1,99 +1,293 @@
 use crate::{
     domain::{
-        groups::{self, GroupMap},
+        groups::{self, GroupAssignment, GroupMap},
         transaction::Transaction,
     },
     storage::years::{self, SummaryRecord, YearState},
 };
-use std::path::Path;
+use serde::Serialize;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+};
 
-pub fn transaction_categories(rows: &[Transaction]) -> Vec<String> {
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GroupView {
+    pub mapped: GroupMap,
+    pub used: Vec<String>,
+    pub global_groups: Vec<String>,
+    pub catalog_revision: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GroupCatalog {
+    pub names: Vec<String>,
+    pub revision: String,
+    pub references: BTreeMap<String, Vec<i32>>,
+}
+
+pub fn expense_categories(rows: &[Transaction]) -> Vec<String> {
     rows.iter()
         .filter(|row| row.kind == "expense")
-        .map(|row| row.category.clone())
+        .map(|row| row.category.trim().to_string())
+        .filter(|category| !category.is_empty())
         .collect()
 }
 
-pub fn summary_categories(rows: &[SummaryRecord]) -> Vec<String> {
+fn summary_categories(rows: &[SummaryRecord]) -> Vec<String> {
     rows.iter()
         .filter(|row| row.kind == "expense")
-        .map(|row| row.category.clone())
+        .map(|row| row.category.trim().to_string())
+        .filter(|category| !category.is_empty())
         .collect()
 }
 
-pub fn stored_categories(home: &Path, year: i32) -> Result<Vec<String>, String> {
-    match years::state(home, year) {
-        YearState::Open => Ok(transaction_categories(&years::load_transactions(
-            home, year,
-        )?)),
-        YearState::Legacy => Ok(summary_categories(&years::read_summary(home, year)?)),
-        YearState::Missing => Ok(Vec::new()),
+pub fn used_categories(home: &Path, year: i32) -> Result<Vec<String>, String> {
+    let categories = match years::state(home, year) {
+        YearState::Open => expense_categories(&years::load_transactions(home, year)?),
+        YearState::Legacy => summary_categories(&years::read_summary(home, year)?),
+        YearState::Missing => Vec::new(),
+    };
+    Ok(categories
+        .into_iter()
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect())
+}
+
+pub fn view(home: &Path, year: i32) -> Result<GroupView, String> {
+    let catalog = global_catalog(home)?;
+    Ok(GroupView {
+        mapped: years::load_groups(home, year)?,
+        used: used_categories(home, year)?,
+        global_groups: catalog.names,
+        catalog_revision: catalog.revision,
+    })
+}
+
+pub fn global_catalog(home: &Path) -> Result<GroupCatalog, String> {
+    let (configured, revision) = crate::storage::config::load_group_catalog(home)?;
+    let mut names = configured.into_iter().collect::<BTreeSet<_>>();
+    let mut references: BTreeMap<String, BTreeSet<i32>> = BTreeMap::new();
+    for year in years::list_years(home)? {
+        for group in years::load_groups(home, year)?.into_values() {
+            let group = group.trim().to_string();
+            if !group.is_empty() {
+                names.insert(group.clone());
+                references.entry(group).or_default().insert(year);
+            }
+        }
     }
+    Ok(GroupCatalog {
+        names: names.into_iter().collect(),
+        revision,
+        references: references
+            .into_iter()
+            .map(|(group, years)| (group, years.into_iter().collect()))
+            .collect(),
+    })
 }
 
-pub fn year_groups(home: &Path, year: i32) -> Result<GroupMap, String> {
-    let used = stored_categories(home, year)?;
-    effective(home, year, &used)
-}
-
-pub fn effective(home: &Path, year: i32, used: &[String]) -> Result<GroupMap, String> {
-    let own = years::load_groups(home, year)?;
-    if years::is_locked(home, year) {
-        return Ok(own);
+pub fn save_global_catalog(
+    home: &Path,
+    names: &[String],
+    expected_revision: &str,
+) -> Result<GroupCatalog, String> {
+    if names.iter().any(|name| name.trim().is_empty()) {
+        return Err("A group name cannot be empty.".into());
     }
-    let added = inherited(home, year, &own, used)?;
-    Ok(own.into_iter().chain(added).collect())
+    let requested = names
+        .iter()
+        .map(|name| name.trim().to_string())
+        .collect::<BTreeSet<_>>();
+    let mut references: BTreeMap<String, Vec<i32>> = BTreeMap::new();
+    for year in years::list_years(home)? {
+        for group in years::load_groups(home, year)?.into_values() {
+            let group = group.trim().to_string();
+            if !group.is_empty() && !requested.contains(&group) {
+                references.entry(group).or_default().push(year);
+            }
+        }
+    }
+    if let Some((name, referenced_years)) = references.iter().next() {
+        return Err(format!(
+            "Cannot remove {name}; it is referenced by year {}. Reassign its categories in each year first.",
+            referenced_years.iter().map(i32::to_string).collect::<Vec<_>>().join(", ")
+        ));
+    }
+
+    let (_, current_revision) = crate::storage::config::load_group_catalog(home)?;
+    if current_revision != expected_revision {
+        return Err("Global groups changed on disk since they were loaded. Nothing was saved; reload and try again.".into());
+    }
+    // Keep the intended catalog set plus every name still present in any year map. The reference
+    // check above makes removal explicit, while this union preserves hand-edited/legacy maps.
+    let mut preserved = requested;
+    let map_names = years::list_years(home)?
+        .into_iter()
+        .map(|year| years::load_groups(home, year))
+        .collect::<Result<Vec<_>, _>>()?
+        .into_iter()
+        .flat_map(|map| map.into_values())
+        .map(|group| group.trim().to_string())
+        .filter(|group| !group.is_empty());
+    preserved.extend(map_names);
+    let names = preserved.into_iter().collect::<Vec<_>>();
+    crate::storage::config::save_group_catalog(home, expected_revision, &names)?;
+    global_catalog(home)
 }
 
-pub fn persist_inherited(home: &Path, year: i32, used: &[String]) -> Result<(), String> {
-    let update = prepare_inherited(home, year, used)?;
-    write_prepared(home, year, update)
+// The nearest earlier year whose map already gives this category a group.
+pub fn suggestion(home: &Path, year: i32, category: &str) -> Result<Option<String>, String> {
+    for other in years::list_years(home)?.into_iter().rev() {
+        if other >= year {
+            continue;
+        }
+        if let Some(group) = years::load_groups(home, other)?.get(category) {
+            return Ok(Some(group.clone()));
+        }
+    }
+    Ok(None)
 }
 
-// Reading and writing are separate so callers can fail on a bad groups file before writing anything.
-pub fn prepare_inherited(
+// Fills the group of a used category that has none from the nearest earlier year that maps it.
+// A category that no year maps stays without a group; the Categories tab shows it. Categories are
+// kept when unused, so a year can be set up before its transactions exist. Nothing is written here.
+pub fn resolve(
     home: &Path,
     year: i32,
+    current: GroupMap,
     used: &[String],
-) -> Result<Option<GroupMap>, String> {
+) -> Result<GroupMap, String> {
+    let mut map = current;
+    for category in groups::missing(used, &map) {
+        if let Some(group) = suggestion(home, year, &category)? {
+            map.insert(category, group);
+        }
+    }
+    Ok(map)
+}
+
+// Locking settles a year, so every used category must have a group by then.
+pub fn ensure_complete(home: &Path, year: i32) -> Result<(), String> {
+    let used = used_categories(home, year)?;
+    let missing = groups::missing(&used, &years::load_groups(home, year)?);
+    if missing.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "Give {} a group in the {year} categories before locking the year.",
+            missing.join(", ")
+        ))
+    }
+}
+
+fn reject_locked(home: &Path, year: i32) -> Result<(), String> {
     if years::is_locked(home, year) {
-        return Ok(None);
+        return Err(format!("Year {year} is locked. Unlock it before editing."));
     }
-    let mut own = years::load_groups(home, year)?;
-    let added = inherited(home, year, &own, used)?;
-    if added.is_empty() {
-        return Ok(None);
-    }
-    own.extend(added);
-    Ok(Some(own))
+    Ok(())
 }
 
-pub fn write_prepared(home: &Path, year: i32, update: Option<GroupMap>) -> Result<(), String> {
-    match update {
-        Some(groups) => years::save_groups(home, year, &groups),
-        None => Ok(()),
+pub fn assign_groups(
+    home: &Path,
+    year: i32,
+    assignments: &[GroupAssignment],
+    expected_map: &GroupMap,
+    expected_catalog_revision: &str,
+) -> Result<GroupView, String> {
+    reject_locked(home, year)?;
+    if assignments.iter().any(|assignment| assignment.year != year) {
+        return Err(format!("Assignments must belong to year {year}."));
     }
+    let mut map = years::load_groups(home, year)?;
+    if &map != expected_map {
+        return Err(format!("Year {year} group map changed on disk since it was loaded. Nothing was saved; reload and try again."));
+    }
+    groups::assign(&mut map, assignments)?;
+    let mut global_names = global_catalog(home)?.names;
+    global_names.extend(map.values().cloned());
+    let catalog = save_global_catalog(home, &global_names, expected_catalog_revision)?;
+    years::save_groups(home, year, &map)?;
+    Ok(GroupView {
+        mapped: map,
+        used: used_categories(home, year)?,
+        global_groups: catalog.names,
+        catalog_revision: catalog.revision,
+    })
 }
 
-fn inherited(home: &Path, year: i32, own: &GroupMap, used: &[String]) -> Result<GroupMap, String> {
-    let mut sources = Vec::new();
-    let all_years = years::list_years(home)?;
-    for other in all_years.iter().rev().filter(|other| **other < year) {
-        sources.push(years::load_groups(home, *other)?);
+pub fn remove_category(
+    home: &Path,
+    year: i32,
+    category: &str,
+    expected_map: &GroupMap,
+) -> Result<GroupView, String> {
+    reject_locked(home, year)?;
+    let category = category.trim();
+    if used_categories(home, year)?
+        .iter()
+        .any(|used| used == category)
+    {
+        return Err(format!(
+            "{category} has transactions in {year}, so it cannot be removed. Rename it instead."
+        ));
     }
-    for other in all_years.iter().filter(|other| **other > year) {
-        sources.push(years::load_groups(home, *other)?);
+    let mut map = years::load_groups(home, year)?;
+    if &map != expected_map {
+        return Err(format!("Year {year} group map changed on disk since it was loaded. Nothing was saved; reload and try again."));
     }
-    Ok(groups::inherited(own, used, &sources))
+    map.remove(category);
+    years::save_groups(home, year, &map)?;
+    view(home, year)
+}
+
+// Copies the nearest earlier year's categories and groups that this year does not have yet.
+pub fn copy_from_previous(
+    home: &Path,
+    year: i32,
+    expected_map: &GroupMap,
+) -> Result<GroupView, String> {
+    reject_locked(home, year)?;
+    for other in years::list_years(home)?.into_iter().rev() {
+        if other >= year {
+            continue;
+        }
+        let source = years::load_groups(home, other)?;
+        if source.is_empty() {
+            continue;
+        }
+        let mut map = years::load_groups(home, year)?;
+        if &map != expected_map {
+            return Err(format!("Year {year} group map changed on disk since it was loaded. Nothing was saved; reload and try again."));
+        }
+        for (category, group) in source {
+            map.entry(category).or_insert(group);
+        }
+        years::save_groups(home, year, &map)?;
+        return view(home, year);
+    }
+    Err(format!(
+        "No earlier year has categories to copy into {year}."
+    ))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{effective, persist_inherited, year_groups};
+    use super::{
+        assign_groups as assign_groups_inner, copy_from_previous, expense_categories,
+        remove_category, suggestion, view, GroupView,
+    };
     use crate::{
-        domain::{groups::GroupMap, transaction::Transaction},
+        domain::{
+            groups::{GroupAssignment, GroupMap},
+            transaction::Transaction,
+        },
         storage::years,
     };
+    use std::{fs, path::Path};
 
     fn row(kind: &str, category: &str) -> Transaction {
         Transaction {
@@ -114,96 +308,305 @@ mod tests {
             .collect()
     }
 
+    fn assignment(year: i32, category: &str, group: &str) -> GroupAssignment {
+        GroupAssignment {
+            year,
+            category: category.into(),
+            group: group.into(),
+        }
+    }
+
+    fn assign_groups(
+        home: &Path,
+        year: i32,
+        assignments: &[GroupAssignment],
+    ) -> Result<GroupView, String> {
+        let current = view(home, year)?;
+        assign_groups_inner(
+            home,
+            year,
+            assignments,
+            &current.mapped,
+            &current.catalog_revision,
+        )
+    }
+
     #[test]
-    fn inheritance_prefers_the_latest_earlier_year_then_the_earliest_later_year() {
+    fn only_expense_categories_are_grouped() {
+        let rows = vec![
+            row("expense", "food"),
+            row("income", "salary"),
+            row("expense", " "),
+        ];
+        assert_eq!(expense_categories(&rows), vec!["food"]);
+    }
+
+    #[test]
+    fn view_lists_used_categories_and_the_saved_map() {
         let temp = tempfile::tempdir().unwrap();
-        years::save_groups(
-            temp.path(),
-            2022,
-            &map(&[("fuel", "Transport"), ("gift", "Other")]),
-        )
-        .unwrap();
-        years::save_groups(temp.path(), 2024, &map(&[("fuel", "Car")])).unwrap();
-        years::save_groups(
-            temp.path(),
-            2026,
-            &map(&[("gift", "Presents"), ("trip", "Travel")]),
-        )
-        .unwrap();
         years::save_transactions(
             temp.path(),
             2025,
+            &[row("expense", "food"), row("expense", "rent")],
+        )
+        .unwrap();
+        years::save_groups(temp.path(), 2025, &map(&[("food", "Food")])).unwrap();
+        let found = view(temp.path(), 2025).unwrap();
+        assert_eq!(found.used, vec!["food", "rent"]);
+        assert_eq!(found.mapped, map(&[("food", "Food")]));
+        let wire = serde_json::to_value(found).unwrap();
+        assert!(wire.get("globalGroups").is_some());
+        assert!(wire.get("catalogRevision").is_some());
+    }
+
+    #[test]
+    fn categories_can_be_set_up_before_any_transaction_uses_them() {
+        let temp = tempfile::tempdir().unwrap();
+        years::save_transactions(temp.path(), 2025, &[row("expense", "trip")]).unwrap();
+        assign_groups(temp.path(), 2025, &[assignment(2025, "trip", "Travel")]).unwrap();
+        let saved = assign_groups(temp.path(), 2025, &[assignment(2025, "fuel", "Car")]).unwrap();
+        assert_eq!(saved.mapped, map(&[("fuel", "Car"), ("trip", "Travel")]));
+        assert_eq!(saved.used, vec!["trip"]);
+        assert!(
+            assign_groups(temp.path(), 2025, &[assignment(2024, "trip", "Travel")])
+                .unwrap_err()
+                .contains("must belong to year 2025")
+        );
+    }
+
+    #[test]
+    fn a_category_with_transactions_cannot_be_removed_but_an_unused_one_can() {
+        let temp = tempfile::tempdir().unwrap();
+        years::save_transactions(temp.path(), 2025, &[row("expense", "trip")]).unwrap();
+        years::save_groups(
+            temp.path(),
+            2025,
+            &map(&[("trip", "Travel"), ("fuel", "Car")]),
+        )
+        .unwrap();
+        assert!(remove_category(
+            temp.path(),
+            2025,
+            "trip",
+            &map(&[("trip", "Travel"), ("fuel", "Car")]),
+        )
+        .unwrap_err()
+        .contains("Rename it instead"));
+        let after = remove_category(
+            temp.path(),
+            2025,
+            "fuel",
+            &map(&[("trip", "Travel"), ("fuel", "Car")]),
+        )
+        .unwrap();
+        assert_eq!(after.mapped, map(&[("trip", "Travel")]));
+    }
+
+    #[test]
+    fn copying_from_the_previous_year_adds_only_missing_categories() {
+        let temp = tempfile::tempdir().unwrap();
+        years::save_groups(
+            temp.path(),
+            2025,
+            &map(&[("rent", "Housing"), ("fuel", "Car")]),
+        )
+        .unwrap();
+        years::save_groups(temp.path(), 2026, &map(&[("fuel", "Transport")])).unwrap();
+        let copied = copy_from_previous(temp.path(), 2026, &map(&[("fuel", "Transport")])).unwrap();
+        assert_eq!(
+            copied.mapped,
+            map(&[("rent", "Housing"), ("fuel", "Transport")])
+        );
+        assert!(copy_from_previous(temp.path(), 2020, &GroupMap::new())
+            .unwrap_err()
+            .contains("No earlier year"));
+    }
+
+    #[test]
+    fn suggestion_comes_from_the_nearest_earlier_year_that_maps_the_category() {
+        let temp = tempfile::tempdir().unwrap();
+        years::save_groups(temp.path(), 2023, &map(&[("trip", "Holiday")])).unwrap();
+        years::save_groups(temp.path(), 2024, &map(&[("trip", "Travel")])).unwrap();
+        years::save_groups(temp.path(), 2026, &map(&[("trip", "Later")])).unwrap();
+        assert_eq!(
+            suggestion(temp.path(), 2025, "trip").unwrap(),
+            Some("Travel".into())
+        );
+        assert_eq!(suggestion(temp.path(), 2025, "gift").unwrap(), None);
+    }
+
+    #[test]
+    fn global_catalog_migrates_names_from_locked_legacy_and_hand_edited_year_maps() {
+        let temp = tempfile::tempdir().unwrap();
+        let legacy = temp.path().join("data/2019");
+        fs::create_dir_all(&legacy).unwrap();
+        fs::write(
+            legacy.join("summary.csv"),
+            "type,category,currency,amount\nexpense,home,EUR,1\n",
+        )
+        .unwrap();
+        years::save_groups(temp.path(), 2019, &map(&[("home", "Legacy home")])).unwrap();
+        years::save_transactions(temp.path(), 2024, &[row("expense", "food")]).unwrap();
+        years::save_groups(temp.path(), 2024, &map(&[("food", "Locked food")])).unwrap();
+        years::lock(temp.path(), 2024).unwrap();
+        years::save_groups(temp.path(), 2025, &map(&[("preconfigured", "Map-only")])).unwrap();
+
+        let catalog_path = temp.path().join("config/groups.json");
+        fs::create_dir_all(catalog_path.parent().unwrap()).unwrap();
+        fs::write(
+            &catalog_path,
+            "[\"Unused\", \"Catalog only\", \"Unused\", \"  \"]\n",
+        )
+        .unwrap();
+        let before_legacy = fs::read(years::groups_path(temp.path(), 2019)).unwrap();
+        let before_locked = fs::read(years::groups_path(temp.path(), 2024)).unwrap();
+        let before_map_only = fs::read(years::groups_path(temp.path(), 2025)).unwrap();
+
+        let loaded = super::global_catalog(temp.path()).unwrap();
+        assert_eq!(
+            loaded.names,
+            vec![
+                "Catalog only",
+                "Legacy home",
+                "Locked food",
+                "Map-only",
+                "Unused"
+            ]
+        );
+        assert_eq!(loaded.references["Legacy home"], vec![2019]);
+        assert_eq!(loaded.references["Locked food"], vec![2024]);
+        let wire = serde_json::to_value(&loaded).unwrap();
+        assert!(wire.get("references").is_some());
+        assert!(wire.get("revision").is_some());
+
+        let saved = super::save_global_catalog(
+            temp.path(),
             &[
-                row("expense", "fuel"),
-                row("expense", "gift"),
-                row("expense", "trip"),
+                "Catalog only".into(),
+                "Legacy home".into(),
+                "Locked food".into(),
+                "Map-only".into(),
+                "Unused".into(),
+                "New unused".into(),
             ],
+            &loaded.revision,
         )
         .unwrap();
-
-        let groups = year_groups(temp.path(), 2025).unwrap();
-        assert_eq!(groups["fuel"], "Car");
-        assert_eq!(groups["gift"], "Other");
-        assert_eq!(groups["trip"], "Travel");
+        assert!(saved.names.contains(&"New unused".to_string()));
+        assert_eq!(
+            fs::read(years::groups_path(temp.path(), 2019)).unwrap(),
+            before_legacy
+        );
+        assert_eq!(
+            fs::read(years::groups_path(temp.path(), 2024)).unwrap(),
+            before_locked
+        );
+        assert_eq!(
+            fs::read(years::groups_path(temp.path(), 2025)).unwrap(),
+            before_map_only
+        );
     }
 
     #[test]
-    fn own_entries_win_and_income_is_never_inherited() {
+    fn missing_catalog_is_supported_and_map_references_block_removal_until_reassigned() {
         let temp = tempfile::tempdir().unwrap();
-        years::save_groups(
+        years::save_groups(temp.path(), 2023, &map(&[("old", "Archive")])).unwrap();
+        years::lock(temp.path(), 2023).unwrap();
+        let loaded = super::global_catalog(temp.path()).unwrap();
+        assert_eq!(loaded.names, vec!["Archive"]);
+        assert_eq!(loaded.revision, "");
+        assert!(
+            super::save_global_catalog(temp.path(), &[], &loaded.revision)
+                .unwrap_err()
+                .contains("Cannot remove Archive")
+        );
+        assert!(!temp.path().join("config/groups.json").exists());
+
+        let added = super::save_global_catalog(
             temp.path(),
-            2024,
-            &map(&[("food", "Food"), ("salary", "Pay")]),
+            &["Archive".into(), "Unused".into()],
+            &loaded.revision,
         )
         .unwrap();
-        years::save_groups(temp.path(), 2025, &map(&[("food", "Groceries")])).unwrap();
-        years::save_transactions(
+        assert_eq!(added.names, vec!["Archive", "Unused"]);
+        // Simulate the user's explicit reassignment of the only map reference.
+        years::save_groups(temp.path(), 2023, &GroupMap::new()).unwrap();
+        let after_reassign = super::global_catalog(temp.path()).unwrap();
+        let removed =
+            super::save_global_catalog(temp.path(), &["Unused".into()], &after_reassign.revision)
+                .unwrap();
+        assert_eq!(removed.names, vec!["Unused"]);
+        assert!(removed.references.is_empty());
+    }
+
+    #[test]
+    fn malformed_catalog_and_out_of_date_catalog_saves_never_overwrite_files() {
+        let temp = tempfile::tempdir().unwrap();
+        let catalog_path = temp.path().join("config/groups.json");
+        fs::create_dir_all(catalog_path.parent().unwrap()).unwrap();
+        fs::write(&catalog_path, "{ broken").unwrap();
+        assert!(super::global_catalog(temp.path()).is_err());
+        assert_eq!(fs::read_to_string(&catalog_path).unwrap(), "{ broken");
+
+        fs::write(&catalog_path, "[\"Original\"]\n").unwrap();
+        let loaded = super::global_catalog(temp.path()).unwrap();
+        fs::write(&catalog_path, "[\"Hand edit\"]\n").unwrap();
+        let error =
+            super::save_global_catalog(temp.path(), &["New".into()], &loaded.revision).unwrap_err();
+        assert!(error.contains("changed on disk"));
+        assert_eq!(
+            fs::read_to_string(&catalog_path).unwrap(),
+            "[\"Hand edit\"]\n"
+        );
+    }
+
+    #[test]
+    fn assigning_an_unused_global_group_adds_it_to_the_catalog_and_removing_a_category_keeps_it() {
+        let temp = tempfile::tempdir().unwrap();
+        let added = assign_groups(
             temp.path(),
             2025,
-            &[row("expense", "food"), row("income", "salary")],
+            &[assignment(2025, "preconfigured", "Trips")],
         )
         .unwrap();
-
-        let groups = year_groups(temp.path(), 2025).unwrap();
-        assert_eq!(groups, map(&[("food", "Groceries")]));
+        assert_eq!(added.global_groups, vec!["Trips"]);
+        let removed = remove_category(
+            temp.path(),
+            2025,
+            "preconfigured",
+            &map(&[("preconfigured", "Trips")]),
+        )
+        .unwrap();
+        assert!(removed.mapped.is_empty());
+        let catalog = super::global_catalog(temp.path()).unwrap();
+        assert_eq!(catalog.names, vec!["Trips"]);
+        assert!(catalog.references.is_empty());
     }
 
     #[test]
-    fn locked_years_ignore_inheritance() {
+    fn category_map_edits_refuse_to_overwrite_a_newer_hand_edit() {
         let temp = tempfile::tempdir().unwrap();
-        years::save_groups(temp.path(), 2024, &map(&[("fuel", "Car")])).unwrap();
-        years::save_transactions(temp.path(), 2025, &[row("expense", "fuel")]).unwrap();
-        years::lock(temp.path(), 2025).unwrap();
-        assert!(year_groups(temp.path(), 2025).unwrap().is_empty());
-        assert_eq!(
-            effective(temp.path(), 2025, &["fuel".into()]).unwrap(),
-            map(&[])
-        );
+        let original = map(&[("food", "Meals")]);
+        years::save_groups(temp.path(), 2025, &original).unwrap();
+        let changed = map(&[("food", "Travel")]);
+        years::save_groups(temp.path(), 2025, &changed).unwrap();
+
+        let error = remove_category(temp.path(), 2025, "food", &original).unwrap_err();
+        assert!(error.contains("group map changed on disk"));
+        assert_eq!(years::load_groups(temp.path(), 2025).unwrap(), changed);
     }
 
     #[test]
-    fn persisting_writes_only_inherited_entries_and_skips_when_nothing_is_added() {
+    fn global_group_names_reject_blank_entries_without_writing() {
         let temp = tempfile::tempdir().unwrap();
-        years::save_groups(temp.path(), 2024, &map(&[("fuel", "Car")])).unwrap();
-        years::save_groups(temp.path(), 2025, &map(&[("rent", "Housing")])).unwrap();
-        persist_inherited(temp.path(), 2025, &["fuel".into(), "rent".into()]).unwrap();
-        assert_eq!(
-            years::load_groups(temp.path(), 2025).unwrap(),
-            map(&[("fuel", "Car"), ("rent", "Housing")])
-        );
-
-        years::save_groups(temp.path(), 2024, &map(&[("fuel", "Changed")])).unwrap();
-        assert_eq!(
-            years::load_groups(temp.path(), 2025).unwrap()["fuel"],
-            "Car"
-        );
-
-        let before = std::fs::read(years::groups_path(temp.path(), 2026)).ok();
-        persist_inherited(temp.path(), 2026, &[]).unwrap();
-        assert_eq!(
-            std::fs::read(years::groups_path(temp.path(), 2026)).ok(),
-            before
-        );
-        assert!(!years::groups_path(temp.path(), 2026).exists());
+        let catalog = super::global_catalog(temp.path()).unwrap();
+        assert!(super::save_global_catalog(
+            temp.path(),
+            &[" ".into(), "Useful".into()],
+            &catalog.revision,
+        )
+        .unwrap_err()
+        .contains("cannot be empty"));
+        assert!(!temp.path().join("config/groups.json").exists());
     }
 }

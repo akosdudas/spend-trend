@@ -1,22 +1,82 @@
 use crate::{
     application::{grouping, years as year_application},
     domain::{
-        profile::{self, BankProfile, CategoryRule, ImportResult},
+        profile::{self, BankProfile, ImportError},
         transaction::Transaction,
     },
     storage::{config, years},
 };
 use chrono::{Datelike, NaiveDate};
-use std::{collections::HashMap, path::Path};
+use serde::Serialize;
+use std::{collections::BTreeMap, collections::HashMap, path::Path};
 
-pub fn import_csv(home: &Path, profile_name: &str, bytes: &[u8]) -> Result<ImportResult, String> {
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportYear {
+    pub year: i32,
+    pub state: String,
+    pub locked: bool,
+    pub imported: usize,
+    pub overlapping: usize,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct ImportPreview {
+    pub rows: Vec<Transaction>,
+    pub errors: Vec<ImportError>,
+    pub years: Vec<ImportYear>,
+}
+
+pub fn import_csv(home: &Path, profile_name: &str, bytes: &[u8]) -> Result<ImportPreview, String> {
     let profiles = config::load_profiles(home)?;
     let profile = profiles
         .into_iter()
         .find(|profile| profile.name == profile_name)
         .ok_or("Unknown bank profile")?;
     let rules = config::load_rules(home, false)?;
-    profile::parse_csv(&profile, bytes, &rules)
+    let parsed = profile::parse_csv(&profile, bytes, &rules)?;
+    let years = target_years(home, &parsed.rows)?;
+    Ok(ImportPreview {
+        rows: parsed.rows,
+        errors: parsed.errors,
+        years,
+    })
+}
+
+pub fn suggest_profile(home: &Path, bytes: &[u8]) -> Result<Option<String>, String> {
+    let profiles = config::load_profiles(home)?;
+    Ok(profile::suggest_profile(&profiles, bytes))
+}
+
+// Overlap is a warning only: a row counts as overlapping when a stored row in the same year falls
+// within the date span this file covers in that year.
+fn target_years(home: &Path, rows: &[Transaction]) -> Result<Vec<ImportYear>, String> {
+    let mut spans: BTreeMap<i32, (NaiveDate, NaiveDate, usize)> = BTreeMap::new();
+    for row in rows.iter().filter(|row| row.kind != "skip") {
+        let date =
+            NaiveDate::parse_from_str(&row.date, "%Y-%m-%d").map_err(|error| error.to_string())?;
+        let span = spans.entry(date.year()).or_insert((date, date, 0));
+        span.0 = span.0.min(date);
+        span.1 = span.1.max(date);
+        span.2 += 1;
+    }
+    spans
+        .into_iter()
+        .map(|(year, (first, last, imported))| {
+            let (first, last) = (first.to_string(), last.to_string());
+            let overlapping = years::load_transactions(home, year)?
+                .iter()
+                .filter(|row| row.date >= first && row.date <= last)
+                .count();
+            Ok(ImportYear {
+                year,
+                state: years::state(home, year).as_str().to_string(),
+                locked: years::is_locked(home, year),
+                imported,
+                overlapping,
+            })
+        })
+        .collect()
 }
 
 pub fn commit_rows(home: &Path, rows: Vec<Transaction>) -> Result<(), String> {
@@ -39,23 +99,19 @@ pub fn commit_rows(home: &Path, rows: Vec<Transaction>) -> Result<(), String> {
     for (year, mut new_rows) in by_year {
         let mut all = years::load_transactions(home, year)?;
         all.append(&mut new_rows);
-        let used = grouping::transaction_categories(&all);
-        let groups = grouping::prepare_inherited(home, year, &used)?;
+        let used = grouping::expense_categories(&all);
+        let groups = grouping::resolve(home, year, years::load_groups(home, year)?, &used)?;
         prepared.push((year, all, groups));
     }
     for (year, all, groups) in prepared {
+        years::save_groups(home, year, &groups)?;
         years::save_transactions(home, year, &all)?;
-        grouping::write_prepared(home, year, groups)?;
     }
     Ok(())
 }
 
 pub fn save_profiles(home: &Path, profiles: &[BankProfile]) -> Result<(), String> {
     config::save_profiles(home, profiles)
-}
-
-pub fn save_rules(home: &Path, rules: &[CategoryRule]) -> Result<(), String> {
-    config::save_rules(home, rules)
 }
 
 #[cfg(test)]
@@ -103,11 +159,104 @@ mod tests {
         )
         .unwrap();
         assert_eq!(parsed.rows[0].category, "food");
+        years::save_groups(
+            temp.path(),
+            2025,
+            &[("food".to_string(), "Groceries".to_string())]
+                .into_iter()
+                .collect(),
+        )
+        .unwrap();
         commit_rows(temp.path(), parsed.rows).unwrap();
         assert_eq!(
             years::load_transactions(temp.path(), 2025).unwrap()[0].amount,
             "-12.5"
         );
+    }
+
+    #[test]
+    fn updated_global_expense_rule_applies_to_imports_dated_in_an_earlier_year() {
+        let temp = tempfile::tempdir().unwrap();
+        config::save_profiles(
+            temp.path(),
+            &[BankProfile {
+                name: "Sample".into(),
+                default_currency: "EUR".into(),
+                currency_column: None,
+                delimiter: ";".into(),
+                date_column: "Date".into(),
+                date_format: "%Y-%m-%d".into(),
+                amount_column: "Amount".into(),
+                decimal_separator: ",".into(),
+                description_columns: vec!["Description".into()],
+            }],
+        )
+        .unwrap();
+        config::save_rules(
+            temp.path(),
+            &[CategoryRule {
+                pattern: "market".into(),
+                kind: "expense".into(),
+                category: Some("meals".into()),
+            }],
+        )
+        .unwrap();
+
+        let staged = import_csv(
+            temp.path(),
+            "Sample",
+            b"Date;Amount;Description\n2018-02-03;-4,25;Market\n",
+        )
+        .unwrap();
+        assert_eq!(staged.rows[0].category, "meals");
+        commit_rows(temp.path(), staged.rows).unwrap();
+        assert_eq!(
+            years::load_transactions(temp.path(), 2018).unwrap()[0].category,
+            "meals"
+        );
+    }
+
+    #[test]
+    fn import_of_a_sample_export_applies_saved_rules_to_its_rows() {
+        let temp = tempfile::tempdir().unwrap();
+        config::save_profiles(
+            temp.path(),
+            &[BankProfile {
+                name: "Bank A".into(),
+                default_currency: "EUR".into(),
+                currency_column: None,
+                delimiter: ";".into(),
+                date_column: "EntryDate".into(),
+                date_format: "%Y-%m-%d".into(),
+                amount_column: "Amount EUR".into(),
+                decimal_separator: ",".into(),
+                description_columns: vec!["Description".into(), "Recipient/Payer".into()],
+            }],
+        )
+        .unwrap();
+        config::save_rules(
+            temp.path(),
+            &[CategoryRule {
+                pattern: "sq*sample merchant".into(),
+                kind: "expense".into(),
+                category: Some("groceries".into()),
+            }],
+        )
+        .unwrap();
+        let sample = include_bytes!("../../../docs/specs/csv-samples/bank-a.csv");
+        let parsed = import_csv(temp.path(), "Bank A", sample).unwrap();
+        assert!(parsed.rows.iter().any(|row| row
+            .raw_description
+            .to_lowercase()
+            .contains("sq*sample merchant")));
+        assert!(parsed
+            .rows
+            .iter()
+            .filter(|row| row
+                .raw_description
+                .to_lowercase()
+                .contains("sq*sample merchant"))
+            .all(|row| row.category == "groceries"));
     }
 
     #[test]
@@ -180,32 +329,99 @@ mod tests {
     }
 
     #[test]
-    fn commit_persists_inherited_groups_into_the_committed_year() {
+    fn commit_keeps_a_new_expense_category_unmapped_and_fills_it_from_an_earlier_year() {
         let temp = tempfile::tempdir().unwrap();
+        let row = || Transaction {
+            date: "2025-01-01".into(),
+            amount: "-1".into(),
+            currency: "EUR".into(),
+            kind: "expense".into(),
+            raw_description: String::new(),
+            category: "trip".into(),
+            notes: String::new(),
+        };
+        commit_rows(temp.path(), vec![row()]).unwrap();
+        assert_eq!(
+            years::load_transactions(temp.path(), 2025).unwrap().len(),
+            1
+        );
+        assert!(!years::load_groups(temp.path(), 2025)
+            .unwrap()
+            .contains_key("trip"));
+
+        let legacy = temp.path().join("data/2024");
+        std::fs::create_dir_all(&legacy).unwrap();
+        std::fs::write(
+            legacy.join("summary.csv"),
+            "type,category,currency,amount\nexpense,trip,EUR,25\n",
+        )
+        .unwrap();
         years::save_groups(
             temp.path(),
             2024,
-            &[("food".to_string(), "Groceries".to_string())]
+            &[("trip".to_string(), "Travel".to_string())]
                 .into_iter()
                 .collect(),
         )
         .unwrap();
-        commit_rows(
+        years::lock(temp.path(), 2024).unwrap();
+        commit_rows(temp.path(), vec![row()]).unwrap();
+        assert_eq!(
+            years::load_groups(temp.path(), 2025).unwrap()["trip"],
+            "Travel"
+        );
+    }
+
+    #[test]
+    fn target_years_report_overlap_and_legacy_or_locked_state() {
+        let temp = tempfile::tempdir().unwrap();
+        let row = |date: &str, kind: &str| Transaction {
+            date: date.into(),
+            amount: "-1".into(),
+            currency: "EUR".into(),
+            kind: kind.into(),
+            raw_description: String::new(),
+            category: String::new(),
+            notes: String::new(),
+        };
+        years::save_transactions(
             temp.path(),
-            vec![Transaction {
-                date: "2025-01-01".into(),
-                amount: "-1".into(),
-                currency: "EUR".into(),
-                kind: "expense".into(),
-                raw_description: String::new(),
-                category: "food".into(),
-                notes: String::new(),
-            }],
+            2025,
+            &[row("2025-01-05", "expense"), row("2025-03-20", "expense")],
         )
         .unwrap();
+        years::lock(temp.path(), 2025).unwrap();
+        std::fs::create_dir_all(temp.path().join("data/2024")).unwrap();
+        std::fs::write(
+            temp.path().join("data/2024/summary.csv"),
+            "type,category,currency,amount\n",
+        )
+        .unwrap();
+
+        let rows = vec![
+            row("2025-01-01", "expense"),
+            row("2025-01-10", "expense"),
+            row("2025-02-01", "skip"),
+            row("2024-06-01", "expense"),
+            row("2027-01-01", "income"),
+        ];
+        let found = super::target_years(temp.path(), &rows).unwrap();
+        let summary = |item: &super::ImportYear| {
+            (
+                item.year,
+                item.state.clone(),
+                item.locked,
+                item.imported,
+                item.overlapping,
+            )
+        };
         assert_eq!(
-            years::load_groups(temp.path(), 2025).unwrap()["food"],
-            "Groceries"
+            found.iter().map(summary).collect::<Vec<_>>(),
+            vec![
+                (2024, "legacy".to_string(), false, 1, 0),
+                (2025, "open".to_string(), true, 2, 1),
+                (2027, "missing".to_string(), false, 1, 0),
+            ]
         );
     }
 

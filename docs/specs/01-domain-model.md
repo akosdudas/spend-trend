@@ -15,8 +15,8 @@ HistoricalSummary ──▶ type + category (text)
 The model is deliberately small. Not modeled as entities:
 
 - **Categories** — plain free text on each transaction, in two pools by `type`. No lifecycle.
-- **Groups** — an analytical fold-up: a `category → group` map applied only when rolling up; never
-  stored on a transaction.
+- **Groups** — global free-text names for an analytical fold-up; the `category → group` assignment
+  is per year and never stored on a transaction. No IDs or relational category entities.
 - **Vendors** — none. The same merchant written differently is just different rows; rules match
   the description text.
 - **Import sessions** — import is a workflow, not a stored batch.
@@ -32,17 +32,23 @@ The model is deliberately small. Not modeled as entities:
 - **`category`** — one free-text value within that type's pool. Income and expense categories are
   separate namespaces (an income "salary" and an expense "groceries" never mix).
 
-Categories have **no entity, no lifecycle, no versioning**: a category is just the text on rows.
-Renaming a category, if ever needed, is an **external file edit** — a find-and-replace across the
-year CSVs, the historical files, the `category → group` map, and rule targets — not an in-app
-operation. The UI accepts free text and shows categories already in use as guidance while editing.
-Category values remain unrestricted; guidance must not prevent entering a new value.
+Categories have **no entity and no versioning**: a category is the text on rows plus its group entry
+in the year's map (§2.2). A category is created by typing it into a transaction. The UI offers
+categories already in use as choices, and a new name is always allowed. A new expense category may be
+saved without a group; it then shows as missing a group on the Categories tab until one is set (§2.2).
+Locking a year requires every used category to have a group.
+
+**Rename** is an in-app operation scoped to one year (`07-ux.md`): it rewrites that year's rows and
+map entry together. Renaming into an existing name merges the two, retaining the target's group.
+Other years do not change. Matching global expense rules are shown and the user may explicitly update
+their targets; otherwise rules stay unchanged (`04-categorization.md`).
 
 ### 2.2 Group — analytical fold-up (expense only)
 
-Groups are higher-level **expense** buckets used only for analysis, defined by a
-**`CategoryGroupMap`** stored **group-first** for easy hand-editing — each key is a group, its
-value the list of expense categories that fold into it:
+Groups are higher-level **expense** buckets used only for analysis. Their names form a global set
+shared by all years, including groups not currently assigned to a category. Each year's separate
+**`CategoryGroupMap`** is stored **group-first** for easy hand-editing — each key is a global group
+name, its value the list of that year's expense categories that fold into it:
 
 ```json
 {
@@ -55,21 +61,28 @@ value the list of expense categories that fold into it:
 - These are the headline percentage buckets for spending. **Income is not grouped** — income is
   analyzed by category (and by its `type` total), which is a short list.
 - Applied on demand when a view groups by `group`; editing the map never mutates transactions.
-- Anything unmapped folds into a default group (**Rest**) and is surfaced so it can be mapped.
+- A used expense category has at most one group. There is no default group or Rest: an unmapped
+  category is surfaced as missing a group and must be assigned before locking the year.
 - The income/expense split for ratios comes from `type`, not from this map.
 
-**Each year has its own map**, `data/<year>/groups.json`, because each year brings a few one-off
-categories (a specific trip, a one-off purchase) that must not pile up in one permanent file, and
-regrouping one year must not reshape the others. There is no shared map.
+**Each year has its own map**, `data/<year>/groups.json`, because each year brings one-off
+categories and regrouping one year must not reshape the others. A shared group name connects years
+for analysis, but there is no global category catalog or shared category-to-group assignment.
 
-- **Inheritance:** an expense category that a year uses but does not map takes its group from the
-  latest earlier year that maps it, or else the earliest later year.
-- **Persisting:** inherited entries are written into the year's `groups.json` when its transactions
-  are saved (import, edit, split) and when it is locked. Once written, changes to other years do not
-  affect them.
-- A **locked** year folds via its own `groups.json` only, with no inheritance.
-- A category mapped nowhere folds into **Rest**. Removing the mapping of a used category in an
-  unlocked year lets it be inherited again; to keep it in Rest, list it under `Rest`.
+- **Stored content:** the year's map holds assigned categories the user has set up or used. Unmapped
+  used categories are found in that year's rows. Assigned categories are kept when unused, so a year
+  can be prepared before its transactions exist. A category leaves the map only when removed while
+  unused, or when renamed.
+- **Setting a group:** groups are set on the Categories tab (`07`) only; the transaction grid has no
+  group column. When a save or commit uses a category with no group, the app takes the group from the
+  nearest earlier year that maps the same name. If no earlier year does, the category is saved without
+  a group and the Categories tab shows it as missing one. Locking refuses until it has one.
+- **Changing an assignment:** any time in an unlocked year, on the Categories tab (`07-ux.md`).
+  Changes affect only that year's analysis, never transactions or another year's assignments.
+- **Global groups:** add and remove group names in Settings (`07-ux.md`); a group referenced by any
+  year's map cannot be removed. To replace a name, add the new name and explicitly reassign categories
+  year by year, unlocking years as needed; then remove the old name when unused. No global operation
+  silently changes a locked or past year.
 - Changing how a recurring category is grouped across years means editing each year's map.
 
 ### 2.3 Transaction
@@ -80,7 +93,7 @@ import are not stored.
 | Field | Type | Notes |
 |-------|------|-------|
 | `date` | date | Transaction day (no time) |
-| `amount` | decimal | Signed; normalized at import (`03-import-and-profiles.md`); rewritable for currency conversion |
+| `amount` | decimal | Signed cash-flow amount, retained after import and commit (`03-import-and-profiles.md`); rewritable for currency conversion |
 | `currency` | string | Recorded per row |
 | `type` | `income` \| `expense` | Defaults from amount sign; overridable |
 | `rawDescription` | string | Original bank text (empty for manual cash rows) |
@@ -91,17 +104,22 @@ No id/hash, no origin, no audit fields, no `group` column (derived), no status. 
 which company" needs no dedicated fields — the `category` carries the person, the `rawDescription`
 the payer.
 
+The type is independent of the amount sign after import. For example, a positive expense is a
+refund that reduces spending; changing type does not discard or flip the amount. Analysis derives
+spending and income from both fields without changing stored rows (`06-analysis.md`).
+
 ### 2.4 CategoryRule
 
-A text pattern mapped to a type. Three fields:
+A text pattern mapped to an income/expense category pool or to a global skip action. Three fields:
 
 | Field | Type | Notes |
 |-------|------|-------|
 | `pattern` | string | Matched as a case-insensitive **substring** of the normalized `rawDescription` (`04-categorization.md`) |
-| `type` | `income` \| `expense` \| `skip` | `skip` drops the row at commit; else sets the row's type |
+| `type` | `income` \| `expense` \| `skip` | Income/expense rules are evaluated only for rows of that amount-sign type; `skip` is global and drops the row at commit |
 | `category` | string? | Target category when `type` is income/expense |
 
-When several rules match, the **longest pattern wins**; ties break by order in `rules.json`.
+For a row's type, matching rules from that type's pool and global skip rules compete; the **longest
+pattern wins**, ties break by order in `rules.json`. A category rule never changes the row's type.
 Disable a rule by deleting it. There is no match-type, priority, or fuzzy option.
 
 ### 2.5 BankProfile

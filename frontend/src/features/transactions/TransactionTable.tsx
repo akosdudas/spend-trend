@@ -3,8 +3,9 @@ import { flexRender, getCoreRowModel, useReactTable, type ColumnDef } from '@tan
 import type { Transaction } from '../../types';
 import { Empty } from '../../components/common';
 
-export function TransactionTable({ rows, onChange, onCommit, onDelete, onSplit, onMakeRule, allowSkip = false, readOnly = false }: {
+export function TransactionTable({ rows, categoryNames = [], onChange, onCommit, onDelete, onSplit, onMakeRule, allowSkip = false, readOnly = false }: {
   rows: Transaction[];
+  categoryNames?: string[];
   onChange: (index: number, patch: Partial<Transaction>) => void;
   onCommit?: () => void;
   onDelete: (index: number) => void;
@@ -15,9 +16,9 @@ export function TransactionTable({ rows, onChange, onCommit, onDelete, onSplit, 
 }) {
   const columns = useMemo<ColumnDef<Transaction>[]>(() => [
     { accessorKey: 'date', header: 'Date', size: 120 },
-    { accessorKey: 'rawDescription', header: 'Description', size: 210 },
-    { accessorKey: 'amount', header: 'Amount', size: 120 },
-    { accessorKey: 'currency', header: 'Currency', size: 80 },
+    { accessorKey: 'rawDescription', header: 'Description', size: 420 },
+    { accessorKey: 'amount', header: 'Amount', size: 90 },
+    { accessorKey: 'currency', header: 'Currency', size: 66 },
     { accessorKey: 'type', header: 'Type', size: 100 },
     { accessorKey: 'category', header: 'Category', size: 150 },
     { accessorKey: 'notes', header: 'Notes', size: 140 },
@@ -25,12 +26,13 @@ export function TransactionTable({ rows, onChange, onCommit, onDelete, onSplit, 
   const table = useReactTable({ data: rows, columns, getCoreRowModel: getCoreRowModel() });
   if (!rows.length) return <Empty>No transactions to show.</Empty>;
 
-  return <div className="table-scroll"><table className="data-table"><thead>{table.getHeaderGroups().map(group => <tr key={group.id}>{group.headers.map(header => <th key={header.id}>{flexRender(header.column.columnDef.header, header.getContext())}</th>)}<th aria-label="Actions" /></tr>)}</thead><tbody>{table.getRowModel().rows.map(row => <tr key={row.id}>{row.getVisibleCells().map(cell => {
+  return <div className="table-scroll"><datalist id="category-options">{categoryNames.map(name => <option key={name} value={name} />)}</datalist><table className="data-table"><thead>{table.getHeaderGroups().map(group => <tr key={group.id}>{group.headers.map(header => <th key={header.id} style={{ width: header.getSize() }}>{flexRender(header.column.columnDef.header, header.getContext())}</th>)}<th aria-label="Actions" /></tr>)}</thead><tbody>{table.getRowModel().rows.map(row => <tr key={row.id}>{row.getVisibleCells().map(cell => {
     const index = row.index;
-    const key = cell.column.id as keyof Transaction;
+    const key = cell.column.id;
     const value = String(cell.getValue() ?? '');
-    return <td key={cell.id}>{key === 'type'
+    const field = key as keyof Transaction;
+    return <td key={cell.id}>{field === 'type'
       ? <select value={value} disabled={readOnly} onChange={event => onChange(index, { type: event.target.value as Transaction['type'] })} onBlur={onCommit}><option value="expense">Expense</option><option value="income">Income</option>{allowSkip && <option value="skip">Skip</option>}</select>
-      : <input aria-label={String(cell.column.columnDef.header)} type={key === 'date' ? 'date' : 'text'} value={value} disabled={readOnly} onChange={event => onChange(index, { [key]: event.target.value })} onBlur={onCommit} className={key === 'amount' ? 'amount-input' : ''} />}</td>;
+      : <input aria-label={String(cell.column.columnDef.header)} type={field === 'date' ? 'date' : 'text'} list={field === 'category' ? 'category-options' : undefined} value={value} disabled={readOnly || field === 'date'} onChange={event => onChange(index, { [field]: event.target.value })} onBlur={onCommit} className={field === 'amount' ? 'amount-input' : field === 'currency' ? 'narrow-input' : ''} />}</td>;
   })}<td className="row-actions">{!readOnly && onSplit && <button className="icon-button" aria-label="Split row" title="Split row" onClick={() => onSplit(row.index)}>÷</button>}{onMakeRule && <button className="icon-button" aria-label="Make rule from row" title="Make rule" onClick={() => onMakeRule(row.index)}>⌘</button>}{!readOnly && <button className="icon-button danger" aria-label="Delete row" onClick={() => onDelete(row.index)}>×</button>}</td></tr>)}</tbody></table></div>;
 }

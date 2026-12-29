@@ -4,13 +4,20 @@ export type RuleType = TransactionType | 'skip';
 export interface Transaction { date: string; amount: string; currency: string; type: RowType; rawDescription: string; category: string; notes: string; }
 export interface BankProfile { name: string; defaultCurrency: string; currencyColumn?: string | null; delimiter: string; dateColumn: string; dateFormat: string; amountColumn: string; decimalSeparator: ',' | '.'; descriptionColumns: string[]; }
 export interface CategoryRule { pattern: string; type: RuleType; category?: string | null; }
+export interface RuleSet { rules: CategoryRule[]; revision: string; }
 export interface ParseError { lineNumber: number; message: string; }
-export interface ParseResult { rows: Transaction[]; errors: ParseError[]; }
+export interface ImportYear { year: number; state: 'missing' | 'open' | 'legacy'; locked: boolean; imported: number; overlapping: number; }
+export interface ImportPreview { rows: Transaction[]; errors: ParseError[]; years: ImportYear[]; }
 export interface AppInfo { dataHome: string | null; configured: boolean; pointerFile?: string | null; }
-export type GroupEditor = Record<string, string[]>;
+export interface GroupView { mapped: Record<string, string>; used: string[]; globalGroups: string[]; catalogRevision: string; }
+export interface GroupCatalog { names: string[]; revision: string; references: Record<string, number[]>; }
+export interface GroupAssignment { year: number; category: string; group: string; }
 export interface YearInfo { year: number; state: 'missing' | 'open' | 'legacy'; locked: boolean; }
-export interface AnalysisRow { label: string; amount: number; currency: string; year: number; }
+export interface AnalysisRow { label: string; amount: number; type: TransactionType; currency: string; year: number; }
+export type AnalysisFilterField = 'year' | 'type' | 'category' | 'group' | 'merchant' | 'currency';
+export type AnalysisFilters = Partial<Record<AnalysisFilterField, string[]>>;
+export type AnalysisFilterOptions = Partial<Record<AnalysisFilterField, string[]>>;
 export interface HistoricalSummary { year: number; type: TransactionType; category: string; currency: string; amount: string; }
-export interface SavedView { name: string; width?: 'quarter' | 'half' | 'full'; chart?: 'table' | 'bar' | 'stacked_bar' | 'line' | 'pie'; groupBy?: string[]; measure?: string; filters?: Record<string, unknown>; }
-export interface ApplyRuleResult { rows: Transaction[]; rules: CategoryRule[]; }
+export interface SavedView { name: string; width?: 'quarter' | 'half' | 'full'; chart?: 'table' | 'bar' | 'stacked_bar' | 'line' | 'pie'; groupBy?: string[]; measure?: string; filters?: Record<string, unknown>; builtIn?: 'spending-by-category'; }
+export interface ApplyRuleResult { rows: Transaction[]; ruleSet: RuleSet; }
 export interface RuleMatchCounts { staged: number; committed: number; }
