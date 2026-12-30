@@ -197,7 +197,6 @@ export function useWorkspace() {
         await api.saveYear(targetYear, savedRows.current, next);
         savedRows.current = next.filter(row => Number(row.date.slice(0, 4)) === targetYear);
         await loadGroups(targetYear);
-        setNotice('Saved');
       } catch (cause) {
         saved = false;
         saveGeneration.current += 1;
@@ -237,13 +236,8 @@ export function useWorkspace() {
     const added = files.flatMap(({ preview }) => preview.rows);
     const problems = files.flatMap(({ name, preview }) =>
       preview.errors.map(issue => ({ ...issue, message: `${name}: ${issue.message}` })));
-    const categorised = added.filter(row => row.type !== 'skip' && row.category.trim() !== '').length;
-    const skipped = added.filter(row => row.type === 'skip').length;
-    const uncategorised = added.length - categorised - skipped;
-    const noRules = rules.length === 0 ? ' No categorisation rules are saved yet (Rules tab).' : '';
     setStaged(current => [...current, ...added]);
     setParseErrors(current => [...current, ...problems]);
-    setNotice(`${added.length} rows staged: ${categorised} categorised by rules, ${uncategorised} need a category, ${skipped} skipped.${noRules}`);
   };
 
   const testBankProfile = (profile: BankProfile, bytes: number[]): Promise<ImportPreview> =>
@@ -255,7 +249,6 @@ export function useWorkspace() {
     try {
       await api.saveProfiles(nextProfiles);
       setProfiles(nextProfiles);
-      setNotice('Bank profiles saved');
       return true;
     } catch (cause) {
       setError(errorText(cause));
@@ -270,7 +263,6 @@ export function useWorkspace() {
       await api.commitRows(staged);
       setStaged([]);
       setParseErrors([]);
-      setNotice('Import committed');
       await refresh(year);
     } catch (cause) {
       setError(errorText(cause));
@@ -293,7 +285,6 @@ export function useWorkspace() {
       setStaged(result.rows);
       setRules(result.ruleSet.rules);
       setRulesRevision(result.ruleSet.revision);
-      setNotice(saveRule ? 'Rule saved and applied to staged rows' : 'Applied to staged rows');
       return true;
     } catch (cause) {
       try {
@@ -321,7 +312,6 @@ export function useWorkspace() {
       savedRows.current = updated;
       setRows(updated);
       await loadGroups(year);
-      setNotice('Saved');
       return true;
     } catch (cause) {
       await loadRows(year).catch(() => undefined);
@@ -394,7 +384,6 @@ export function useWorkspace() {
       setRulesRevision(nextRuleSet.revision);
       await loadRows(year);
       await loadGroups(year);
-      setNotice(`Renamed ${from} to ${to} in ${year}`);
     } catch (cause) {
       await loadRows(year).catch(() => undefined);
       await loadGroups(year).catch(() => undefined);
@@ -414,7 +403,6 @@ export function useWorkspace() {
       const next = await api.deleteRule(index, expectedRevision);
       setRules(next.rules);
       setRulesRevision(next.revision);
-      setNotice('Rule deleted');
       return true;
     } catch (cause) {
       setError(errorText(cause));
@@ -429,7 +417,6 @@ export function useWorkspace() {
       const saved = await api.saveGlobalGroups(names, globalGroups.revision);
       setGlobalGroups(saved);
       setGroups(current => ({ ...current, globalGroups: saved.names, catalogRevision: saved.revision }));
-      setNotice('Global groups saved');
     } catch (cause) {
       try {
         const current = await api.globalGroups();
@@ -489,7 +476,6 @@ export function useWorkspace() {
     setError('');
     try {
       await api.lockYear(year);
-      setNotice(`${year} locked`);
       await refresh(year);
     } catch (cause) {
       setError(errorText(cause));
@@ -500,7 +486,6 @@ export function useWorkspace() {
     setError('');
     try {
       await api.unlockYear(year);
-      setNotice(`${year} unlocked`);
       await refresh(year);
     } catch (cause) {
       setError(errorText(cause));

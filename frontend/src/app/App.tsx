@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useWorkspace } from './useWorkspace';
 import { screens, type Screen } from './screens';
@@ -11,6 +11,18 @@ import { SettingsScreen } from '../features/settings/SettingsScreen';
 export default function App() {
   const workspace = useWorkspace();
   const [screen, setScreen] = useState<Screen>('Dashboard');
+
+  useEffect(() => {
+    if (!workspace.error) return;
+    const timeout = window.setTimeout(() => workspace.setError(''), 8000);
+    return () => window.clearTimeout(timeout);
+  }, [workspace.error, workspace.setError]);
+
+  useEffect(() => {
+    if (!workspace.notice) return;
+    const timeout = window.setTimeout(() => workspace.setNotice(''), 5000);
+    return () => window.clearTimeout(timeout);
+  }, [workspace.notice, workspace.setNotice]);
 
   let content: ReactNode;
   if (workspace.info && !workspace.info.configured) {
