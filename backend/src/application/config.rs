@@ -55,7 +55,7 @@ pub fn apply_rule_to_staged(
     let updated_rows = rules::apply_selected_rule(rows, &rule)?;
     let (mut existing, revision) = config_storage::load_rules_snapshot(home, true)?;
     if save_rule && revision != expected_revision {
-        return Err("Categorization rules changed on disk since they were loaded. Nothing was saved; reload and try again.".into());
+        return Err("Categorization rules changed on disk since they were loaded. Nothing was saved; restart the app to load the current rules, then try again.".into());
     }
     let mut revision = revision;
     if save_rule {

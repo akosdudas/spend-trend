@@ -106,7 +106,7 @@ pub fn save_rules_if_revision(
 ) -> Result<String, String> {
     let (_, current_revision) = load_rules_snapshot(home, true)?;
     if current_revision != expected_revision {
-        return Err("Categorization rules changed on disk since they were loaded. Nothing was saved; reload and try again.".into());
+        return Err("Categorization rules changed on disk since they were loaded. Nothing was saved; restart the app to load the current rules, then try again.".into());
     }
     let mut bytes = serde_json::to_vec_pretty(rules).map_err(|error| error.to_string())?;
     bytes.push(b'\n');
@@ -130,17 +130,17 @@ pub fn delete_rule_if_revision(
     })?;
     let Some((mut value, mut rules, raw)) = loaded else {
         if expected_revision.is_empty() {
-            return Err("The selected rule no longer exists. Reload the Rules screen.".into());
+            return Err("The selected rule no longer exists. Restart the app to load the current rules.".into());
         }
-        return Err("Categorization rules changed on disk since they were loaded. Nothing was deleted; reload and try again.".into());
+        return Err("Categorization rules changed on disk since they were loaded. Nothing was deleted; restart the app to load the current rules, then try again.".into());
     };
     let current_revision = String::from_utf8(raw)
         .map_err(|error| format!("{}: Invalid rules: {error}", path.display()))?;
     if current_revision != expected_revision {
-        return Err("Categorization rules changed on disk since they were loaded. Nothing was deleted; reload and try again.".into());
+        return Err("Categorization rules changed on disk since they were loaded. Nothing was deleted; restart the app to load the current rules, then try again.".into());
     }
     if index >= rules.len() {
-        return Err("The selected rule no longer exists. Reload the Rules screen.".into());
+        return Err("The selected rule no longer exists. Restart the app to load the current rules.".into());
     }
     rules.remove(index);
     value

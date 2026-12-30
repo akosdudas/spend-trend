@@ -414,20 +414,6 @@ export function useWorkspace() {
     }
   };
 
-  const reloadRules = async (): Promise<boolean> => {
-    try {
-      const current = await api.rules();
-      setRules(current.rules);
-      setRulesRevision(current.revision);
-      setError('');
-      setNotice('Rules reloaded');
-      return true;
-    } catch (cause) {
-      setError(errorText(cause));
-      return false;
-    }
-  };
-
   const saveGlobalGroups = async (names: string[]) => {
     setError('');
     setNotice('');
@@ -442,17 +428,6 @@ export function useWorkspace() {
         setGlobalGroups(current);
         setGroups(groupView => ({ ...groupView, globalGroups: current.names, catalogRevision: current.revision }));
       } catch { /* Keep the original save error visible. */ }
-      setError(errorText(cause));
-    }
-  };
-
-  const saveConfig = async <T,>(kind: string, value: T, saver: (next: T) => Promise<void>) => {
-    setError('');
-    setNotice('');
-    try {
-      await saver(value);
-      setNotice(`${kind} saved`);
-    } catch (cause) {
       setError(errorText(cause));
     }
   };
@@ -541,7 +516,7 @@ export function useWorkspace() {
     setViews, setGroupBy, setAnalysisFilters, setAnalysisFilterOptions, setChartType, setEditingViewIndex, setEditingDashboardView, setError, setNotice,
     refresh, runAnalysis, selectYear, persistRows, updateRow, updateStagedRow, previewImport, previewImportPath, suggestImportProfile, chooseImportFiles: api.chooseImportFiles, stageImports,
     testBankProfile, saveProfiles, commitStaged, applyRule, countRuleMatches, suggestRulePattern, splitRow,
-    assignGroup, removeCategory, copyPreviousCategories, renameCategory, deleteRule, reloadRules, saveGlobalGroups, saveConfig, saveView, saveDashboardView, lockYear, unlockYear,
+    assignGroup, removeCategory, copyPreviousCategories, renameCategory, deleteRule, saveGlobalGroups, saveView, saveDashboardView, lockYear, unlockYear,
   };
 }
 

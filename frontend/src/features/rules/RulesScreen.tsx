@@ -28,7 +28,7 @@ function RuleTable({ title, kind, rules, onDelete }: {
 }
 
 export function RulesScreen({ workspace }: {
-  workspace: Pick<Workspace, 'rules' | 'rulesRevision' | 'deleteRule' | 'reloadRules' | 'error'>;
+  workspace: Pick<Workspace, 'rules' | 'rulesRevision' | 'deleteRule' | 'error'>;
 }) {
   const [pending, setPending] = useState<(IndexedRule & { revision: string }) | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -59,7 +59,7 @@ export function RulesScreen({ workspace }: {
       <div className="panel-title"><div>
         <h2>Categorization rules</h2>
         <p>Rules are global and affect future imports, not committed transactions. Income and expense rules use the amount-sign type; skip rules apply to either type. Patterns match descriptions as substrings; the longest match wins.</p>
-      </div><button className="button secondary" onClick={() => void workspace.reloadRules()}>Reload rules</button></div>
+      </div></div>
       <p className="rules-help">Create rules from a transaction or staged row with <strong>Make a rule</strong>. To change a pattern or target, delete the rule and create a replacement from a row. A year-specific category rename can also offer to update matching expense-rule targets.</p>
     </section>
     <RuleTable title="Income rules" kind="income" rules={workspace.rules} onDelete={(index, rule) => setPending({ index, rule, revision: workspace.rulesRevision })} />
@@ -74,7 +74,7 @@ export function RulesScreen({ workspace }: {
           <dt>Rule set</dt><dd>{pending.rule.type}</dd>
           {pending.rule.type !== 'skip' && <><dt>Category</dt><dd>{pending.rule.category ?? ''}</dd></>}
         </dl>
-        {workspace.error && <div className="rule-delete-error"><p className="field-error" role="alert">{workspace.error}</p><button className="button secondary" disabled={deleting} onClick={() => { void workspace.reloadRules().then(reloaded => { if (reloaded) setPending(null); }); }}>Reload current rules</button></div>}
+        {workspace.error && <p className="field-error" role="alert">{workspace.error}</p>}
         <div className="form-footer">
           <button className="button secondary" disabled={deleting} onClick={() => choose('cancel')}>Cancel</button>
           <button className="button primary" disabled={deleting} onClick={() => choose('confirm')}>{deleting ? 'Deleting…' : 'Delete rule'}</button>

@@ -65,8 +65,8 @@ modal that:
   Expense show a category dropdown limited to known categories in that pool; Skip has no category;
 - shows how many **staged** rows and selected-year committed rows the pattern would match, for
   awareness of over-broad patterns;
-- applies with one of two scopes: **these staged rows only** (apply now, do not save a rule), or
-  **save the rule** (applies to these staged rows and all future imports).
+- offers two explicit actions: **Apply to all staged** applies to staged rows only; **Save rule &
+  apply** saves the rule for future imports and applies it to staged rows.
 
 The count uses the same type scope, normalization, and substring predicate as applying the selected
 rule to staged rows. Skip rules count matches of either type. An empty normalized pattern matches no

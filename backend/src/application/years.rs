@@ -153,7 +153,7 @@ pub fn rename_category(
     let mapped = grouping::resolve(home, year, mapped, &used)?;
     let (mut rules, revision) = crate::storage::config::load_rules_snapshot(home, true)?;
     if rules != base_rules || revision != base_rules_revision {
-        return Err("Categorization rules changed on disk since they were loaded. Nothing was saved; reload and try again.".into());
+        return Err("Categorization rules changed on disk since they were loaded. Nothing was saved; restart the app to load the current rules, then try again.".into());
     }
     let mut revision = revision;
     let mut updated_rules = false;
