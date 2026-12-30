@@ -26,6 +26,11 @@ export function TransactionsScreen({ workspace }: {
   const [view, setView] = useState<TransactionsView>('year');
   const [importing, setImporting] = useState(false);
   const [attentionOnly, setAttentionOnly] = useState(false);
+  const [transactionSearch, setTransactionSearch] = useState('');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [typeFilter, setTypeFilter] = useState<'all' | Transaction['type']>('all');
+  const [categoryFilter, setCategoryFilter] = useState('all');
   const [stagedAttentionOnly, setStagedAttentionOnly] = useState(false);
   const [splitIndex, setSplitIndex] = useState<number | null>(null);
   const [addingTransaction, setAddingTransaction] = useState(false);
@@ -65,11 +70,23 @@ export function TransactionsScreen({ workspace }: {
     }
   };
 
-  const visibleRows = attentionOnly ? rows.filter(row => !row.category.trim()) : rows;
-  const originalIndex = (visibleIndex: number) => attentionOnly
-    ? rows.findIndex(row => row === visibleRows[visibleIndex])
-    : visibleIndex;
   const needsAttention = (row: Transaction) => row.type !== 'skip' && !row.category.trim();
+  const normalizedSearch = transactionSearch.trim().toLocaleLowerCase();
+  const visibleIndexes = rows.flatMap((row, index) => {
+    const matchesSearch = !normalizedSearch || [row.amount, row.currency, row.type, row.rawDescription, row.category, row.notes]
+      .some(value => value.toLocaleLowerCase().includes(normalizedSearch));
+    return matchesSearch
+      && (!fromDate || row.date >= fromDate)
+      && (!toDate || row.date <= toDate)
+      && (typeFilter === 'all' || row.type === typeFilter)
+      && (categoryFilter === 'all' || row.category === categoryFilter)
+      && (!attentionOnly || needsAttention(row))
+      ? [index]
+      : [];
+  });
+  const visibleRows = visibleIndexes.map(index => rows[index]);
+  const originalIndex = (visibleIndex: number) => visibleIndexes[visibleIndex];
+  const hasActiveFilters = !!normalizedSearch || !!fromDate || !!toDate || typeFilter !== 'all' || categoryFilter !== 'all' || attentionOnly;
   const stagedIndexes = staged.flatMap((row, index) => !stagedAttentionOnly || needsAttention(row) ? [index] : []);
   const stagedTransactions = staged.filter(row => row.type !== 'skip').length;
   const hasYears = workspace.years.length > 0;
@@ -113,7 +130,7 @@ export function TransactionsScreen({ workspace }: {
           <div className="panel-title">
             <div><h2>Staged rows</h2><p>{staged.length} rows waiting for review. Nothing is saved until you commit; skipped rows are discarded.</p></div>
             <div className="inline-actions">
-              {staged.length > 0 && <button className="button secondary" onClick={() => setStagedAttentionOnly(!stagedAttentionOnly)}>{stagedAttentionOnly ? 'Show all staged rows' : 'Needs attention'}</button>}
+              {staged.length > 0 && <button className="button secondary" onClick={() => setStagedAttentionOnly(!stagedAttentionOnly)}>{stagedAttentionOnly ? 'Show all staged rows' : 'Uncategorized'}</button>}
               {hasStagedContent && <button className="button subtle" onClick={() => { workspace.setStaged([]); workspace.setParseErrors([]); }}>Discard staged</button>}
               {staged.length > 0 && <button className="button primary" disabled={workspace.busy || blockedTargets.size > 0} onClick={() => void workspace.commitStaged()}>Commit {stagedTransactions} rows</button>}
             </div>
@@ -152,26 +169,38 @@ export function TransactionsScreen({ workspace }: {
                     ? 'Legacy year: annual totals only.'
                     : `${rows.length.toLocaleString()} rows · ${workspace.locked ? 'locked, read-only' : 'changes save to the CSV file'}`}</p>
                 </div>
-                <div className="inline-actions">
-                  {!workspace.legacy && <button className="button secondary" onClick={() => setAttentionOnly(!attentionOnly)}>{attentionOnly ? 'Show all rows' : 'Needs attention'}</button>}
+                <div className="transaction-actions">
                   {!workspace.legacy && !workspace.locked && <button className="button primary" onClick={() => setAddingTransaction(true)}>＋ Add manual</button>}
                   {workspace.locked
                     ? <button className="button secondary" onClick={() => void workspace.unlockYear()}>Unlock year</button>
                     : <button className="button secondary" onClick={() => void workspace.lockYear()}>Lock year</button>}
                 </div>
               </div>
-              {!workspace.legacy && <TransactionTable
-                rows={visibleRows}
-                readOnly={workspace.locked}
-                categoryNames={categoryNames}
-                onChange={(index, patch) => workspace.updateRow(originalIndex(index), patch)}
-               onCommit={(index, patch) => void workspace.persistRows(patch
-                 ? rows.map((row, rowIndex) => rowIndex === index ? { ...row, ...patch } : row)
-                 : rows)}
-                onDelete={index => void workspace.persistRows(rows.filter((_, rowIndex) => rowIndex !== originalIndex(index)))}
-                onSplit={index => setSplitIndex(originalIndex(index))}
-                onMakeRule={index => void makeRule(rows[originalIndex(index)])}
-              />}
+              {!workspace.legacy && <>
+                <div className="transaction-filters" role="group" aria-label="Filter transactions">
+                  <label className="transaction-search">Search transactions<input type="search" value={transactionSearch} onChange={event => setTransactionSearch(event.target.value)} placeholder="Description, notes, amount…" /></label>
+                  <label>From date<input type="date" value={fromDate} onChange={event => setFromDate(event.target.value)} /></label>
+                  <label>To date<input type="date" value={toDate} onChange={event => setToDate(event.target.value)} /></label>
+                  <label className="transaction-type-filter">Type<select value={typeFilter} onChange={event => setTypeFilter(event.target.value as typeof typeFilter)}><option value="all">All types</option><option value="expense">Expense</option><option value="income">Income</option><option value="skip">Skip</option></select></label>
+                  <label>Category<select value={categoryFilter} onChange={event => setCategoryFilter(event.target.value)}><option value="all">All categories</option>{[...new Set(rows.map(row => row.category).filter(Boolean))].sort().map(category => <option key={category} value={category}>{category}</option>)}</select></label>
+                  <label className={`attention-filter ${attentionOnly ? 'active' : ''}`}><input type="checkbox" checked={attentionOnly} onChange={event => setAttentionOnly(event.target.checked)} />Uncategorized</label>
+                  <button className={`clear-filters ${hasActiveFilters ? '' : 'inactive'}`} aria-label="Clear filters" title="Clear filters" disabled={!hasActiveFilters} aria-hidden={!hasActiveFilters} tabIndex={hasActiveFilters ? 0 : -1} onClick={() => { setTransactionSearch(''); setFromDate(''); setToDate(''); setTypeFilter('all'); setCategoryFilter('all'); setAttentionOnly(false); }}><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="6.25" /><path d="m5.5 5.5 5 5m0-5-5 5" /></svg></button>
+                  <span className="transaction-result-count">Showing {visibleRows.length.toLocaleString()} of {rows.length.toLocaleString()}</span>
+                </div>
+                <TransactionTable
+                  rows={visibleRows}
+                  emptyMessage={rows.length && hasActiveFilters ? 'No transactions match these filters.' : undefined}
+                  readOnly={workspace.locked}
+                  categoryNames={categoryNames}
+                  onChange={(index, patch) => workspace.updateRow(originalIndex(index), patch)}
+                  onCommit={(index, patch) => void workspace.persistRows(patch
+                    ? rows.map((row, rowIndex) => rowIndex === originalIndex(index) ? { ...row, ...patch } : row)
+                    : rows)}
+                  onDelete={index => void workspace.persistRows(rows.filter((_, rowIndex) => rowIndex !== originalIndex(index)))}
+                  onSplit={index => setSplitIndex(originalIndex(index))}
+                  onMakeRule={index => void makeRule(rows[originalIndex(index)])}
+                />
+              </>}
             </section>
             {workspace.legacy && <LegacySummary year={year} />}
           </>}

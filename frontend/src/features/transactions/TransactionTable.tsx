@@ -4,7 +4,7 @@ import type { Transaction } from '../../types';
 import { Empty } from '../../components/common';
 import { normalizeTypedAmount } from './amountInput';
 
-export function TransactionTable({ rows, categoryNames = [], onChange, onCommit, onDelete, onSplit, onMakeRule, allowSkip = false, readOnly = false }: {
+export function TransactionTable({ rows, categoryNames = [], onChange, onCommit, onDelete, onSplit, onMakeRule, allowSkip = false, readOnly = false, emptyMessage = 'No transactions to show.' }: {
   rows: Transaction[];
   categoryNames?: string[];
   onChange: (index: number, patch: Partial<Transaction>) => void;
@@ -14,6 +14,7 @@ export function TransactionTable({ rows, categoryNames = [], onChange, onCommit,
   onMakeRule?: (index: number) => void;
   allowSkip?: boolean;
   readOnly?: boolean;
+  emptyMessage?: string;
 }) {
   const columns = useMemo<ColumnDef<Transaction>[]>(() => [
     { accessorKey: 'date', header: 'Date', size: 120 },
@@ -25,7 +26,7 @@ export function TransactionTable({ rows, categoryNames = [], onChange, onCommit,
     { accessorKey: 'notes', header: 'Notes', size: 140 },
   ], []);
   const table = useReactTable({ data: rows, columns, getCoreRowModel: getCoreRowModel() });
-  if (!rows.length) return <Empty>No transactions to show.</Empty>;
+  if (!rows.length) return <Empty>{emptyMessage}</Empty>;
 
   return <div className="table-scroll"><datalist id="category-options">{categoryNames.map(name => <option key={name} value={name} />)}</datalist><table className="data-table"><thead>{table.getHeaderGroups().map(group => <tr key={group.id}>{group.headers.map(header => <th key={header.id} style={{ width: header.getSize() }}>{flexRender(header.column.columnDef.header, header.getContext())}</th>)}<th aria-label="Actions" /></tr>)}</thead><tbody>{table.getRowModel().rows.map(row => <tr key={row.id}>{row.getVisibleCells().map(cell => {
     const index = row.index;
