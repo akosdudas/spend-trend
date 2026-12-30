@@ -6,11 +6,10 @@ CSV ingestion and the bank-profile format. Entities in `01-domain-model.md`; cat
 ## 1. Bank profiles
 
 A `BankProfile` describes how to parse one bank's CSV format. Profiles are stored as JSON in
-`config/bank-profiles.json` in the data home (`08`), managed in Settings (`07`) and **edited by hand**
-using the field reference below. The app provides a **Test parse** action: point it at a sample CSV and it shows
-the first rows *as the app would normalize them* (parsed date, signed amount, currency, assembled
-description) so a profile can be verified before importing for real. (No in-app column-mapping
-form — a handful of profiles are set up once, and the JSON + reference is enough.)
+`config/bank-profiles.json` in the data home (`08`) and managed in Settings (`07`). Settings provides
+a profile list and one create/edit dialog with plain-language field guidance. The dialog can test
+the current draft against a sample CSV before saving and shows the first normalized rows and parse
+errors. The JSON representation remains an implementation detail; profiles are saved atomically.
 
 Any key starting with `_` (e.g. `_comment`) is ignored on load — a way to annotate a hand-edited
 entry without it being treated as a field. This applies to `bank-profiles.json` and `rules.json`.

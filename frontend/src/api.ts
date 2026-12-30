@@ -14,6 +14,7 @@ export const api = {
   chooseImportFiles: () => invoke<string[]>('choose_import_files'),
   profiles: () => invoke<BankProfile[]>('load_profiles'),
   saveProfiles: (profiles: BankProfile[]) => invoke<void>('save_profiles', { profiles }),
+  testBankProfile: (profile: BankProfile, bytes: number[]) => invoke<ImportPreview>('test_bank_profile', { profile, bytes }),
   rules: () => invoke<RuleSet>('load_rules'),
   saveRules: (rules: CategoryRule[], expectedRevision: string) => invoke<RuleSet>('save_rules', { rules, expectedRevision }),
   deleteRule: (index: number, expectedRevision: string) => invoke<RuleSet>('delete_rule', { index, expectedRevision }),

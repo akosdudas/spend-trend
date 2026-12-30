@@ -16,6 +16,15 @@ pub fn import_csv(
 }
 
 #[tauri::command]
+pub fn test_bank_profile(
+    profile: BankProfile,
+    bytes: Vec<u8>,
+    state: State<'_, AppState>,
+) -> Result<ImportPreview, String> {
+    import_application::test_profile(state.home()?, &profile, &bytes)
+}
+
+#[tauri::command]
 pub fn import_csv_file(
     path: String,
     profile_name: String,

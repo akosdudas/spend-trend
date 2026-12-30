@@ -21,6 +21,56 @@ pub struct BankProfile {
     pub description_columns: Vec<String>,
 }
 
+pub fn validate_profiles(profiles: &[BankProfile]) -> Result<(), String> {
+    let mut names = HashSet::new();
+    for profile in profiles {
+        let name = profile.name.trim();
+        if name.is_empty() {
+            return Err("Profile name cannot be empty".into());
+        }
+        if !names.insert(name.to_lowercase()) {
+            return Err(format!("Profile name {name:?} is used more than once"));
+        }
+        if profile.default_currency.trim().is_empty() {
+            return Err(format!("Profile {name:?} needs a default currency"));
+        }
+        if !matches!(profile.delimiter.as_str(), "," | ";" | "\t") {
+            return Err(format!(
+                "Profile {name:?} delimiter must be a comma, semicolon, or tab"
+            ));
+        }
+        if !matches!(profile.decimal_separator.as_str(), "," | ".") {
+            return Err(format!(
+                "Profile {name:?} decimal separator must be a comma or period"
+            ));
+        }
+        for (field, value) in [
+            ("date column", profile.date_column.as_str()),
+            ("date format", profile.date_format.as_str()),
+            ("amount column", profile.amount_column.as_str()),
+        ] {
+            if value.trim().is_empty() {
+                return Err(format!("Profile {name:?} needs a {field}"));
+            }
+        }
+        if profile
+            .currency_column
+            .as_deref()
+            .is_some_and(|column| column.trim().is_empty())
+        {
+            return Err(format!("Profile {name:?} currency column cannot be empty"));
+        }
+        if profile
+            .description_columns
+            .iter()
+            .any(|column| column.trim().is_empty())
+        {
+            return Err(format!("Profile {name:?} description columns cannot be empty"));
+        }
+    }
+    Ok(())
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct CategoryRule {

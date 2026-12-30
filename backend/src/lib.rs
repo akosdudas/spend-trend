@@ -19,6 +19,7 @@ pub fn run() {
             commands::years::summary_warnings,
             commands::import::load_profiles,
             commands::import::save_profiles,
+            commands::import::test_bank_profile,
             commands::import::load_rules,
             commands::import::save_rules,
             commands::import::delete_rule,

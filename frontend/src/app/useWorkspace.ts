@@ -74,8 +74,6 @@ export function useWorkspace() {
   const [analysis, setAnalysis] = useState<AnalysisRow[]>([]);
   const [dashboardSpending, setDashboardSpending] = useState<AnalysisRow[]>([]);
   const [analysisFilterOptions, setAnalysisFilterOptions] = useState<AnalysisFilterOptions>({});
-  const [profileName, setProfileName] = useState('');
-  const [profileTest, setProfileTest] = useState<ImportPreview | null>(null);
   const [groupBy, setGroupBy] = useState('category');
   const [analysisFilters, setAnalysisFilters] = useState<AnalysisFilters>({});
   const [chartType, setChartType] = useState<ChartType>('bar');
@@ -143,7 +141,6 @@ export function useWorkspace() {
       setRulesRevision(nextRuleSet.revision);
       setViews(nextViews);
       setDashboardView(nextDashboardView);
-      setProfileName(nextProfiles[0]?.name ?? '');
       const options = await api.analysisFilterOptions();
       setAnalysisFilterOptions(options);
       const [builderResults, spendingResults] = await Promise.all([
@@ -244,16 +241,20 @@ export function useWorkspace() {
     setNotice(`${added.length} rows staged: ${categorised} categorised by rules, ${uncategorised} need a category, ${skipped} skipped.${noRules}`);
   };
 
-  const testProfile = async (file?: File) => {
-    if (!file || !profileName) {
-      setError('Choose a sample CSV and a bank profile first.');
-      return;
-    }
+  const testBankProfile = (profile: BankProfile, bytes: number[]): Promise<ImportPreview> =>
+    api.testBankProfile(profile, bytes);
+
+  const saveProfiles = async (nextProfiles: BankProfile[]): Promise<boolean> => {
     setError('');
+    setNotice('');
     try {
-      setProfileTest(await previewImport(file, profileName));
+      await api.saveProfiles(nextProfiles);
+      setProfiles(nextProfiles);
+      setNotice('Bank profiles saved');
+      return true;
     } catch (cause) {
       setError(errorText(cause));
+      return false;
     }
   };
 
@@ -535,11 +536,11 @@ export function useWorkspace() {
 
   return {
     info, years, year, locked, legacy, rows, staged, parseErrors, profiles, rules, rulesRevision, groups, globalGroups, views, editingViewIndex, editingDashboardView,
-    analysis, dashboardSpending, dashboardView, analysisFilters, analysisFilterOptions, profileName, profileTest, groupBy, chartType, busy, error, notice, needsAttention,
+    analysis, dashboardSpending, dashboardView, analysisFilters, analysisFilterOptions, groupBy, chartType, busy, error, notice, needsAttention,
     setYear, setRows, setStaged, setParseErrors, setProfiles, setGroups,
-    setViews, setProfileName, setProfileTest, setGroupBy, setAnalysisFilters, setAnalysisFilterOptions, setChartType, setEditingViewIndex, setEditingDashboardView, setError, setNotice,
+    setViews, setGroupBy, setAnalysisFilters, setAnalysisFilterOptions, setChartType, setEditingViewIndex, setEditingDashboardView, setError, setNotice,
     refresh, runAnalysis, selectYear, persistRows, updateRow, updateStagedRow, previewImport, previewImportPath, suggestImportProfile, chooseImportFiles: api.chooseImportFiles, stageImports,
-    testProfile, commitStaged, applyRule, countRuleMatches, suggestRulePattern, splitRow,
+    testBankProfile, saveProfiles, commitStaged, applyRule, countRuleMatches, suggestRulePattern, splitRow,
     assignGroup, removeCategory, copyPreviousCategories, renameCategory, deleteRule, reloadRules, saveGlobalGroups, saveConfig, saveView, saveDashboardView, lockYear, unlockYear,
   };
 }

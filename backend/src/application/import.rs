@@ -43,6 +43,21 @@ pub fn import_csv(home: &Path, profile_name: &str, bytes: &[u8]) -> Result<Impor
     })
 }
 
+pub fn test_profile(
+    home: &Path,
+    profile: &BankProfile,
+    bytes: &[u8],
+) -> Result<ImportPreview, String> {
+    profile::validate_profiles(std::slice::from_ref(profile))?;
+    let rules = config::load_rules(home, false)?;
+    let parsed = profile::parse_csv(profile, bytes, &rules)?;
+    Ok(ImportPreview {
+        rows: parsed.rows,
+        errors: parsed.errors,
+        years: Vec::new(),
+    })
+}
+
 pub fn suggest_profile(home: &Path, bytes: &[u8]) -> Result<Option<String>, String> {
     let profiles = config::load_profiles(home)?;
     Ok(profile::suggest_profile(&profiles, bytes))
@@ -111,18 +126,49 @@ pub fn commit_rows(home: &Path, rows: Vec<Transaction>) -> Result<(), String> {
 }
 
 pub fn save_profiles(home: &Path, profiles: &[BankProfile]) -> Result<(), String> {
+    profile::validate_profiles(profiles)?;
     config::save_profiles(home, profiles)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{commit_rows, import_csv};
+    use super::{commit_rows, import_csv, test_profile};
     use crate::domain::transaction::Transaction;
     use crate::{
         domain::profile::{BankProfile, CategoryRule},
         storage::{config, years},
     };
     use chrono::NaiveDate;
+
+    #[test]
+    fn profile_test_parses_an_unsaved_draft_without_target_year_side_effects() {
+        let temp = tempfile::tempdir().unwrap();
+        let profile = BankProfile {
+            name: "Draft bank".into(),
+            default_currency: "EUR".into(),
+            currency_column: None,
+            delimiter: ";".into(),
+            date_column: "Date".into(),
+            date_format: "%Y-%m-%d".into(),
+            amount_column: "Amount".into(),
+            decimal_separator: ",".into(),
+            description_columns: vec!["Description".into()],
+        };
+
+        let preview = test_profile(
+            temp.path(),
+            &profile,
+            b"Date;Amount;Description\n2025-01-03;-12,50;Sample market\n2025-01-04;bad;Unknown\n",
+        )
+        .unwrap();
+
+        assert_eq!(preview.rows.len(), 1);
+        assert_eq!(preview.rows[0].amount, "-12.5");
+        assert_eq!(preview.rows[0].raw_description, "Sample market");
+        assert_eq!(preview.errors.len(), 1);
+        assert!(preview.years.is_empty());
+        assert!(config::load_profiles(temp.path()).unwrap().is_empty());
+    }
 
     #[test]
     fn import_reads_saved_profile_and_rules_then_commit_persists_rows() {
