@@ -49,3 +49,17 @@ button { cursor: pointer; }
 
 @media (max-width: 720px) { .profile-form-grid { grid-template-columns: 1fr; }.profile-test-controls { flex-wrap: wrap; }.profile-sample-name { flex-basis: 100%; order: 3; }.bank-profile-dialog .form-footer { align-items: start; flex-direction: column; gap: 9px; }.bank-profile-dialog .form-footer .inline-actions { align-self: end; } }
 .profile-form-column { display: grid; align-content: start; gap: 14px; }.profile-field-title { display: flex; align-items: center; gap: 7px; }.optional-label { color: #929d95; font-size: 9px; font-weight: 400; }
+/* Transaction entry and split dialogs */
+.transaction-dialog > p { color: #78867d; font-size: 11px; line-height: 1.5; }
+.transaction-dialog .split-preview { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 18px; }
+.split-preview article { display: grid; gap: 7px; min-width: 0; padding: 12px; border: 1px solid #e8ede8; border-radius: 7px; background: #fbfcfb; }
+.split-preview small { color: #87948b; font-size: 10px; }
+.split-preview strong { color: #415248; font-size: 15px; font-variant-numeric: tabular-nums; }
+.split-preview span { overflow: hidden; color: #929d95; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
+.transaction-entry-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; margin-top: 16px; }
+.transaction-entry-grid label { display: grid; gap: 6px; color: #647269; font-size: 11px; }
+.transaction-entry-grid input, .transaction-entry-grid select, .transaction-entry-grid textarea { width: 100%; min-width: 0; padding: 8px 9px; border: 1px solid #dfe6df; border-radius: 5px; background: #fff; color: #405347; font-size: 11px; }
+.transaction-entry-grid input, .transaction-entry-grid select { height: 35px; }
+.transaction-entry-grid textarea { resize: vertical; }
+.transaction-entry-grid .entry-notes { grid-column: 1 / -1; }
+@media (max-width: 560px) { .transaction-entry-grid, .transaction-dialog .split-preview { grid-template-columns: 1fr; } }

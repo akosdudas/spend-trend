@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
-import type { AnalysisFilterOptions, AnalysisFilters, AnalysisRow, AppInfo, ApplyRuleResult, BankProfile, CategoryRule, GroupAssignment, GroupCatalog, GroupView, HistoricalSummary, ImportPreview, RuleMatchCounts, RuleSet, SavedView, Transaction, YearInfo } from './types';
+import type { AnalysisFilterOptions, AnalysisFilters, AnalysisRow, AppInfo, ApplyRuleResult, BankProfile, CategoryRule, GroupAssignment, GroupCatalog, GroupView, HistoricalSummary, ImportPreview, RuleMatchCounts, RuleSet, SavedView, SplitPreview, Transaction, YearInfo } from './types';
 
 export const api = {
   info: () => invoke<AppInfo>('app_info'),
@@ -44,6 +44,8 @@ export const api = {
     invoke<string>('rule_pattern_suggestion', { description }),
   splitTransaction: (year: number, baseRows: Transaction[], rows: Transaction[], rowIndex: number, splitAmount: string, splitCategory: string) =>
     invoke<Transaction[]>('split_transaction', { year, baseRows, rows, rowIndex, splitAmount, splitCategory }),
+  previewSplitAmount: (originalAmount: string, splitAmount: string) =>
+    invoke<SplitPreview>('preview_split_amount', { originalAmount, splitAmount }),
 };
 
 export function errorText(error: unknown): string { return error instanceof Error ? error.message : String(error); }

@@ -1,10 +1,46 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import type { SplitPreview, Transaction } from '../../types';
 
-export function SplitDialog({ onCancel, onSave }: {
+export function SplitDialog({ transaction, categories, previewAmount, onCancel, onSave }: {
+  transaction: Transaction;
+  categories: string[];
+  previewAmount: (originalAmount: string, splitAmount: string) => Promise<SplitPreview>;
   onCancel: () => void;
   onSave: (amount: string, category: string) => void;
 }) {
-  const [amount, setAmount] = useState('0');
+  const [amount, setAmount] = useState('');
   const [category, setCategory] = useState('');
-  return <div className="modal-backdrop" role="presentation"><section className="panel modal-panel" role="dialog" aria-modal="true" aria-labelledby="split-title"><h2 id="split-title">Split transaction</h2><p>Reduce the original amount and add a separate row on the same date and currency.</p><label>Split amount<input value={amount} onChange={event => setAmount(event.target.value)} /></label><label>Split category<input value={category} onChange={event => setCategory(event.target.value)} /></label><div className="form-footer"><button className="button secondary" onClick={onCancel}>Cancel</button><button className="button primary" onClick={() => onSave(amount, category)}>Save split</button></div></section></div>;
+  const [preview, setPreview] = useState<SplitPreview | null>(null);
+  const [previewError, setPreviewError] = useState('');
+
+  useEffect(() => {
+    let current = true;
+    setPreview(null);
+    if (!amount.trim()) {
+      setPreviewError('');
+      return () => { current = false; };
+    }
+    setPreviewError('');
+    void previewAmount(transaction.amount, amount).then(result => {
+      if (current) setPreview(result);
+    }).catch(cause => {
+      if (current) setPreviewError(cause instanceof Error ? cause.message : String(cause));
+    });
+    return () => { current = false; };
+  }, [amount, previewAmount, transaction.amount]);
+
+  const canSave = preview !== null && category.trim() !== '';
+  return <div className="modal-backdrop" role="presentation"><section className="panel modal-panel wide transaction-dialog" role="dialog" aria-modal="true" aria-labelledby="split-title">
+    <h2 id="split-title">Split transaction</h2>
+    <p>Move part of this transaction to another category. Enter a positive amount; comma and period decimal separators are accepted. Both rows keep the original date, merchant, currency, and type.</p>
+    <label>Amount to split off<input autoFocus inputMode="decimal" value={amount} onChange={event => setAmount(event.target.value)} placeholder="e.g. 25.00" /></label>
+    <label>Split-off category<input list="split-category-options" value={category} onChange={event => setCategory(event.target.value)} /></label>
+    <datalist id="split-category-options">{categories.map(name => <option key={name} value={name} />)}</datalist>
+    <div className="split-preview" aria-live="polite">
+      <article><small>Remains in {transaction.category || 'uncategorized'}</small><strong>{preview?.remainingAmount ?? '—'} {transaction.currency}</strong><span>{transaction.date} · {transaction.rawDescription || 'Manual transaction'}</span></article>
+      <article><small>Moves to {category.trim() || 'new category'}</small><strong>{preview?.splitAmount ?? '—'} {transaction.currency}</strong><span>{transaction.date} · {transaction.rawDescription || 'Manual transaction'}</span></article>
+    </div>
+    {previewError && <p className="field-error" role="alert">{previewError}</p>}
+    <div className="form-footer"><button className="button secondary" onClick={onCancel}>Cancel</button><button className="button primary" disabled={!canSave} onClick={() => onSave(amount, category)}>Replace with two rows</button></div>
+  </section></div>;
 }

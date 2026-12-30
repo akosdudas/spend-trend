@@ -181,20 +181,25 @@ export function useWorkspace() {
     }
   };
 
-  const persistRows = (next: Transaction[]) => {
+  const persistRows = (next: Transaction[]): Promise<boolean> => {
     setRows(next);
     setError('');
     const targetYear = year;
     const generation = saveGeneration.current;
+    let saved = true;
     saveQueue.current = saveQueue.current.then(async () => {
       // A failed save reloads from disk, so saves queued before it are stale.
-      if (generation !== saveGeneration.current) return;
+      if (generation !== saveGeneration.current) {
+        saved = false;
+        return;
+      }
       try {
         await api.saveYear(targetYear, savedRows.current, next);
         savedRows.current = next.filter(row => Number(row.date.slice(0, 4)) === targetYear);
         await loadGroups(targetYear);
         setNotice('Saved');
       } catch (cause) {
+        saved = false;
         saveGeneration.current += 1;
         setError(errorText(cause));
         try {
@@ -208,7 +213,7 @@ export function useWorkspace() {
         }
       }
     });
-    return saveQueue.current;
+    return saveQueue.current.then(() => saved);
   };
 
   const updateRow = (index: number, patch: Partial<Transaction>) => {
@@ -326,6 +331,9 @@ export function useWorkspace() {
       setBusy(false);
     }
   };
+
+  const previewSplitAmount = useCallback((originalAmount: string, splitAmount: string) =>
+    api.previewSplitAmount(originalAmount, splitAmount), []);
 
   // Groups tab: edits here write straight to the year's map.
   const assignGroup = async (category: string, group: string) => {
@@ -515,7 +523,7 @@ export function useWorkspace() {
     setYear, setRows, setStaged, setParseErrors, setProfiles, setGroups,
     setViews, setGroupBy, setAnalysisFilters, setAnalysisFilterOptions, setChartType, setEditingViewIndex, setEditingDashboardView, setError, setNotice,
     refresh, runAnalysis, selectYear, persistRows, updateRow, updateStagedRow, previewImport, previewImportPath, suggestImportProfile, chooseImportFiles: api.chooseImportFiles, stageImports,
-    testBankProfile, saveProfiles, commitStaged, applyRule, countRuleMatches, suggestRulePattern, splitRow,
+    testBankProfile, saveProfiles, commitStaged, applyRule, countRuleMatches, suggestRulePattern, splitRow, previewSplitAmount,
     assignGroup, removeCategory, copyPreviousCategories, renameCategory, deleteRule, saveGlobalGroups, saveView, saveDashboardView, lockYear, unlockYear,
   };
 }

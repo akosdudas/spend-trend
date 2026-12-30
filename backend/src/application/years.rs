@@ -20,6 +20,46 @@ pub struct YearInfo {
     pub locked: bool,
 }
 
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SplitPreview {
+    pub split_amount: String,
+    pub remaining_amount: String,
+}
+
+pub fn preview_split_amount(
+    original_amount: &str,
+    split_amount: &str,
+) -> Result<SplitPreview, String> {
+    let original = Decimal::from_str(original_amount)
+        .map_err(|error| format!("Invalid transaction amount: {error}"))?;
+    let split_input = split_amount.trim();
+    let split_input = if split_input.matches(',').count() == 1 && !split_input.contains('.') {
+        split_input.replace(',', ".")
+    } else {
+        split_input.to_string()
+    };
+    let split = Decimal::from_str(&split_input)
+        .map_err(|_| "Enter a positive split amount.".to_string())?
+        .round_dp(2);
+    if split <= Decimal::ZERO {
+        return Err("Enter a positive split amount.".into());
+    }
+    if split > original.abs() {
+        return Err("The split amount cannot exceed the original amount.".into());
+    }
+    let signed_split = if original.is_sign_negative() {
+        -split
+    } else {
+        split
+    };
+    let remainder = (original - signed_split).round_dp(2);
+    Ok(SplitPreview {
+        split_amount: format!("{signed_split:.2}"),
+        remaining_amount: format!("{remainder:.2}"),
+    })
+}
+
 pub fn list_years(home: &Path) -> Result<Vec<YearInfo>, String> {
     year_storage::list_years(home).map(|years| {
         years
@@ -69,6 +109,7 @@ pub fn save_year(
             "{year} transactions changed on disk since they were loaded. Nothing was saved."
         ));
     }
+    validate_amounts(&rows)?;
     for row in &rows {
         if row_year(&row.date)? != year {
             return Err(format!(
@@ -81,6 +122,18 @@ pub fn save_year(
     let groups = grouping::resolve(home, year, year_storage::load_groups(home, year)?, &used)?;
     year_storage::save_groups(home, year, &groups)?;
     year_storage::save_transactions(home, year, &rows)
+}
+
+pub(crate) fn validate_amounts(rows: &[Transaction]) -> Result<(), String> {
+    for row in rows.iter().filter(|row| row.kind != "skip") {
+        Decimal::from_str(&row.amount).map_err(|_| {
+            format!(
+                "Invalid amount '{}'. Use a period as the decimal separator when saving.",
+                row.amount
+            )
+        })?;
+    }
+    Ok(())
 }
 
 fn row_year(date: &str) -> Result<i32, String> {
@@ -198,26 +251,18 @@ pub fn split_transaction(
     let original = rows
         .get(row_index)
         .ok_or_else(|| "The selected transaction no longer exists.".to_string())?;
-    let split = Decimal::from_str(split_amount.trim())
-        .map_err(|_| "Enter a nonzero split amount.".to_string())?
-        .round_dp(2);
-    if split.is_zero() {
-        return Err("Enter a nonzero split amount.".into());
-    }
-    let original_amount = Decimal::from_str(&original.amount)
-        .map_err(|error| format!("Invalid transaction amount: {error}"))?;
-    let remainder = (original_amount - split).round_dp(2);
+    let preview = preview_split_amount(&original.amount, split_amount)?;
     let split_row = Transaction {
         date: original.date.clone(),
-        amount: format!("{split:.2}"),
+        amount: preview.split_amount,
         currency: original.currency.clone(),
         kind: original.kind.clone(),
-        raw_description: String::new(),
+        raw_description: original.raw_description.clone(),
         category: split_category,
         notes: String::new(),
     };
     let mut updated = rows;
-    updated[row_index].amount = format!("{remainder:.2}");
+    updated[row_index].amount = preview.remaining_amount;
     updated.push(split_row);
     save_year(home, year, base, updated.clone())?;
     Ok(updated)
@@ -325,6 +370,20 @@ mod tests {
         let error =
             save_year(temp.path(), 2025, vec![transaction("2026-01-01", "-1")]).unwrap_err();
         assert!(error.contains("2026-01-01 is outside 2025"));
+        assert!(!year_storage::transactions_path(temp.path(), 2025).exists());
+    }
+
+    #[test]
+    fn save_requires_manually_entered_amounts_to_be_normalized_before_persisting() {
+        let temp = tempfile::tempdir().unwrap();
+        let error = super::save_year(
+            temp.path(),
+            2025,
+            &[],
+            vec![transaction("2025-01-01", "-1,25")],
+        )
+        .unwrap_err();
+        assert!(error.contains("Use a period as the decimal separator"));
         assert!(!year_storage::transactions_path(temp.path(), 2025).exists());
     }
 
@@ -606,7 +665,7 @@ mod tests {
     }
 
     #[test]
-    fn split_uses_two_decimal_places_without_binary_float_artifacts() {
+    fn split_previews_signed_rows_to_two_decimal_places_without_float_artifacts() {
         let temp = tempfile::tempdir().unwrap();
         let rows = vec![transaction("2025-01-01", "-10.00")];
         year_storage::save_groups(
@@ -620,10 +679,23 @@ mod tests {
             .collect(),
         )
         .unwrap();
+        let preview = super::preview_split_amount("-10.00", "3.33").unwrap();
+        assert_eq!(preview.remaining_amount, "-6.67");
+        assert_eq!(preview.split_amount, "-3.33");
+        assert_eq!(
+            super::preview_split_amount("-10.00", "3,33")
+                .unwrap()
+                .split_amount,
+            "-3.33"
+        );
+        assert!(super::preview_split_amount("-10.00", "3.3,3")
+            .unwrap_err()
+            .contains("positive split amount"));
         let updated =
-            split_transaction(temp.path(), 2025, &[], rows, 0, "-3.33", "other".into()).unwrap();
+            split_transaction(temp.path(), 2025, &[], rows, 0, "3.33", "other".into()).unwrap();
         assert_eq!(updated[0].amount, "-6.67");
         assert_eq!(updated[1].amount, "-3.33");
+        assert_eq!(updated[1].raw_description, "Market");
 
         let rows = updated.clone();
         let err = split_transaction(
@@ -636,7 +708,16 @@ mod tests {
             "other".into(),
         )
         .unwrap_err();
-        assert_eq!(err, "Enter a nonzero split amount.");
+        assert_eq!(err, "Enter a positive split amount.");
+        assert!(super::preview_split_amount("-10", "10.01")
+            .unwrap_err()
+            .contains("cannot exceed"));
+        assert_eq!(
+            super::preview_split_amount("12", "2.5")
+                .unwrap()
+                .remaining_amount,
+            "9.50"
+        );
     }
 
     #[test]

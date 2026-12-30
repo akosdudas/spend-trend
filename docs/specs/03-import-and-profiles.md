@@ -113,21 +113,32 @@ A row in a different currency than wanted is **rewritten in review**: overwrite 
 converted value and set `currency` to the target. No exchange rate is stored; the original
 `rawDescription` is kept.
 
-### 2.2 Manual (cash) rows
+### 2.2 Manual rows
 
-Costs absent from any CSV are added by typing a new line directly in the grid — same columns as
-any row, no dialog. An untouched blank add-row placeholder is not staged or committed; entering
-any transaction field makes it a staged row.
+Transactions absent from any CSV are added with an **Add manual** dialog. Date, signed amount,
+currency, type, description, category, and notes are entered as a new row. The date is limited to the
+selected year; the category offers existing names and allows a new one. Manually typed amounts accept
+either `,` or `.` as the decimal separator and normalize to a period; inputs using both are rejected
+rather than guessed. Thousands separators are not supported in manually typed amounts. The row is
+saved immediately.
 
 ### 2.3 Split a row
 
-A **Split** action opens a modal to edit the current row (e.g. reduce its amount) and enter a
-split-off entry (`date` and `currency` copied, amount + category typed). The new row is appended;
-the file re-sorts by date on save. The two rows are independent afterward (no parent/child link).
-The split amount and subtraction use `rust_decimal` in Rust; the frontend does not use binary
-floating point. Round the split amount and the remaining amount to two fractional digits before
-saving, using the crate's standard rounding. Reject invalid inputs and split amounts that round to
-zero. Amounts remain decimal strings in storage; do not add currency-specific precision rules.
+A **Split** action opens a dialog showing the original row and a live preview of the two resulting
+rows. The user enters a positive amount to move and chooses a category for the split-off row using the
+usual category choices; the original row retains its category and the remainder. Both rows retain the
+original date, currency, type, and description; the split-off row starts with blank notes. Saving
+replaces the original row with the two independent rows (no parent/child link).
+
+The split amount and remainder use `rust_decimal` in Rust; the frontend does not use binary floating
+point. Round the split amount and remainder to two fractional digits before saving, using the crate's
+standard rounding. Reject invalid, zero, or over-allocating amounts. Apply the original amount's sign
+to both resulting rows. Amounts remain decimal strings in storage; do not add currency-specific
+precision rules.
+
+Inline amount edits and staged-row amount edits accept the same manual decimal separators as the
+Add manual and Split dialogs. This manual-entry normalization does not affect CSV parsing: imported
+amounts continue to use only the bank profile's configured `decimalSeparator`.
 
 ## 3. Amount & sign normalization
 

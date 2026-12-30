@@ -92,3 +92,11 @@ pub fn split_transaction(
         split_category,
     )
 }
+
+#[tauri::command]
+pub fn preview_split_amount(
+    original_amount: String,
+    split_amount: String,
+) -> Result<year_application::SplitPreview, String> {
+    year_application::preview_split_amount(&original_amount, &split_amount)
+}

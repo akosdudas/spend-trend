@@ -2,12 +2,13 @@ import { useMemo } from 'react';
 import { flexRender, getCoreRowModel, useReactTable, type ColumnDef } from '@tanstack/react-table';
 import type { Transaction } from '../../types';
 import { Empty } from '../../components/common';
+import { normalizeTypedAmount } from './amountInput';
 
 export function TransactionTable({ rows, categoryNames = [], onChange, onCommit, onDelete, onSplit, onMakeRule, allowSkip = false, readOnly = false }: {
   rows: Transaction[];
   categoryNames?: string[];
   onChange: (index: number, patch: Partial<Transaction>) => void;
-  onCommit?: () => void;
+  onCommit?: (index: number, patch?: Partial<Transaction>) => void;
   onDelete: (index: number) => void;
   onSplit?: (index: number) => void;
   onMakeRule?: (index: number) => void;
@@ -32,7 +33,11 @@ export function TransactionTable({ rows, categoryNames = [], onChange, onCommit,
     const value = String(cell.getValue() ?? '');
     const field = key as keyof Transaction;
     return <td key={cell.id}>{field === 'type'
-      ? <select value={value} disabled={readOnly} onChange={event => onChange(index, { type: event.target.value as Transaction['type'] })} onBlur={onCommit}><option value="expense">Expense</option><option value="income">Income</option>{allowSkip && <option value="skip">Skip</option>}</select>
-      : <input aria-label={String(cell.column.columnDef.header)} type={field === 'date' ? 'date' : 'text'} list={field === 'category' ? 'category-options' : undefined} value={value} disabled={readOnly || field === 'date'} onChange={event => onChange(index, { [field]: event.target.value })} onBlur={onCommit} className={field === 'amount' ? 'amount-input' : field === 'currency' ? 'narrow-input' : ''} />}</td>;
+      ? <select value={value} disabled={readOnly} onChange={event => onChange(index, { type: event.target.value as Transaction['type'] })} onBlur={() => onCommit?.(index)}><option value="expense">Expense</option><option value="income">Income</option>{allowSkip && <option value="skip">Skip</option>}</select>
+      : <input aria-label={String(cell.column.columnDef.header)} type={field === 'date' ? 'date' : 'text'} list={field === 'category' ? 'category-options' : undefined} value={value} disabled={readOnly || field === 'date'} onChange={event => onChange(index, { [field]: event.target.value })} onBlur={() => {
+        const patch = field === 'amount' ? { amount: normalizeTypedAmount(value) } : undefined;
+        if (patch) onChange(index, patch);
+        onCommit?.(index, patch);
+      }} className={field === 'amount' ? 'amount-input' : field === 'currency' ? 'narrow-input' : ''} />}</td>;
   })}<td className="row-actions">{!readOnly && onSplit && <button className="icon-button" aria-label="Split row" title="Split row" onClick={() => onSplit(row.index)}>÷</button>}{onMakeRule && <button className="icon-button" aria-label="Make rule from row" title="Make rule" onClick={() => onMakeRule(row.index)}>⌘</button>}{!readOnly && <button className="icon-button danger" aria-label="Delete row" onClick={() => onDelete(row.index)}>×</button>}</td></tr>)}</tbody></table></div>;
 }

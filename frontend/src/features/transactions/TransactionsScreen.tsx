@@ -4,6 +4,7 @@ import type { Workspace } from '../../app/useWorkspace';
 import { CategoriesPanel } from './CategoriesPanel';
 import { ImportDialog } from './ImportDialog';
 import { LegacySummary } from './LegacySummary';
+import { ManualEntryDialog } from './ManualEntryDialog';
 import { RuleDialog } from './RuleDialog';
 import { SplitDialog } from './SplitDialog';
 import { TransactionTable } from './TransactionTable';
@@ -12,21 +13,13 @@ import { YearStrip } from './YearStrip';
 type SubTab = 'transactions' | 'categories';
 type TransactionsView = 'year' | 'staged';
 
-function newTransaction(year: number): Transaction {
-  const today = new Date().toISOString().slice(0, 10);
-  return {
-    date: today.startsWith(`${year}-`) ? today : `${year}-01-01`,
-    amount: '0', currency: 'EUR', type: 'expense', rawDescription: '', category: '', notes: '',
-  };
-}
-
 export function TransactionsScreen({ workspace }: {
   workspace: Pick<Workspace,
     'rows' | 'staged' | 'parseErrors' | 'profiles' | 'year' | 'years' | 'locked' | 'legacy' | 'busy' |
      'groups' | 'rules' | 'assignGroup' | 'removeCategory' | 'copyPreviousCategories' | 'renameCategory' | 'setError' |
     'setStaged' | 'setParseErrors' | 'suggestRulePattern' | 'chooseImportFiles' | 'previewImportPath' | 'suggestImportProfile' |
     'selectYear' | 'persistRows' | 'updateRow' | 'updateStagedRow' | 'stageImports' |
-    'commitStaged' | 'countRuleMatches' | 'applyRule' | 'splitRow' | 'lockYear' | 'unlockYear'
+     'commitStaged' | 'countRuleMatches' | 'applyRule' | 'splitRow' | 'previewSplitAmount' | 'lockYear' | 'unlockYear'
   >;
 }) {
   const [subTab, setSubTab] = useState<SubTab>('transactions');
@@ -35,6 +28,7 @@ export function TransactionsScreen({ workspace }: {
   const [attentionOnly, setAttentionOnly] = useState(false);
   const [stagedAttentionOnly, setStagedAttentionOnly] = useState(false);
   const [splitIndex, setSplitIndex] = useState<number | null>(null);
+  const [addingTransaction, setAddingTransaction] = useState(false);
   const [ruleDialog, setRuleDialog] = useState<{
     description: string;
     pattern: string;
@@ -160,7 +154,7 @@ export function TransactionsScreen({ workspace }: {
                 </div>
                 <div className="inline-actions">
                   {!workspace.legacy && <button className="button secondary" onClick={() => setAttentionOnly(!attentionOnly)}>{attentionOnly ? 'Show all rows' : 'Needs attention'}</button>}
-                  {!workspace.legacy && !workspace.locked && <button className="button primary" onClick={() => void workspace.persistRows([...rows, newTransaction(year)])}>＋ Add manual</button>}
+                  {!workspace.legacy && !workspace.locked && <button className="button primary" onClick={() => setAddingTransaction(true)}>＋ Add manual</button>}
                   {workspace.locked
                     ? <button className="button secondary" onClick={() => void workspace.unlockYear()}>Unlock year</button>
                     : <button className="button secondary" onClick={() => void workspace.lockYear()}>Lock year</button>}
@@ -171,7 +165,9 @@ export function TransactionsScreen({ workspace }: {
                 readOnly={workspace.locked}
                 categoryNames={categoryNames}
                 onChange={(index, patch) => workspace.updateRow(originalIndex(index), patch)}
-                onCommit={() => void workspace.persistRows(rows)}
+               onCommit={(index, patch) => void workspace.persistRows(patch
+                 ? rows.map((row, rowIndex) => rowIndex === index ? { ...row, ...patch } : row)
+                 : rows)}
                 onDelete={index => void workspace.persistRows(rows.filter((_, rowIndex) => rowIndex !== originalIndex(index)))}
                 onSplit={index => setSplitIndex(originalIndex(index))}
                 onMakeRule={index => void makeRule(rows[originalIndex(index)])}
@@ -189,8 +185,17 @@ export function TransactionsScreen({ workspace }: {
       onCancel={() => setImporting(false)}
     />}
     {splitIndex !== null && <SplitDialog
+      transaction={rows[splitIndex]}
+      categories={ruleCategories[rows[splitIndex].type as 'income' | 'expense']}
+      previewAmount={workspace.previewSplitAmount}
       onCancel={() => setSplitIndex(null)}
       onSave={(amount, category) => { void workspace.splitRow(splitIndex, amount, category).then(saved => { if (saved) setSplitIndex(null); }); }}
+    />}
+    {addingTransaction && <ManualEntryDialog
+      year={year}
+      categories={ruleCategories}
+      onCancel={() => setAddingTransaction(false)}
+      onSave={transaction => { void workspace.persistRows([...rows, transaction]).then(saved => { if (saved) setAddingTransaction(false); }); }}
     />}
     {ruleDialog && <RuleDialog description={ruleDialog.description} initialPattern={ruleDialog.pattern} initialType={ruleDialog.type} initialCategory={ruleDialog.category} categories={ruleCategories} matches={workspace.countRuleMatches} onCancel={() => setRuleDialog(null)} onApply={workspace.applyRule} />}
   </>;

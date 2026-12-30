@@ -43,6 +43,7 @@ pub fn run() {
             commands::years::lock_year,
             commands::years::unlock_year,
             commands::years::split_transaction,
+            commands::years::preview_split_amount,
             commands::config::apply_rule_to_staged,
             commands::config::count_rule_matches,
             commands::config::rule_pattern_suggestion,

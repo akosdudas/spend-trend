@@ -95,6 +95,7 @@ fn target_years(home: &Path, rows: &[Transaction]) -> Result<Vec<ImportYear>, St
 }
 
 pub fn commit_rows(home: &Path, rows: Vec<Transaction>) -> Result<(), String> {
+    year_application::validate_amounts(&rows)?;
     let mut by_year: HashMap<i32, Vec<Transaction>> = HashMap::new();
     for row in rows.into_iter().filter(|row| row.kind != "skip") {
         let year = NaiveDate::parse_from_str(&row.date, "%Y-%m-%d")
@@ -371,6 +372,30 @@ mod tests {
         assert_eq!(
             years::load_transactions(temp.path(), 2025).unwrap().len(),
             1
+        );
+    }
+
+    #[test]
+    fn commit_rejects_unnormalized_manual_amounts_before_writing() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut invalid = Transaction {
+            date: "2025-01-01".into(),
+            amount: "-1,25".into(),
+            currency: "EUR".into(),
+            kind: "expense".into(),
+            raw_description: String::new(),
+            category: String::new(),
+            notes: String::new(),
+        };
+        let error = commit_rows(temp.path(), vec![invalid.clone()]).unwrap_err();
+        assert!(error.contains("Use a period as the decimal separator"));
+        assert!(!years::transactions_path(temp.path(), 2025).exists());
+
+        invalid.amount = "-1.25".into();
+        commit_rows(temp.path(), vec![invalid]).unwrap();
+        assert_eq!(
+            years::load_transactions(temp.path(), 2025).unwrap()[0].amount,
+            "-1.25"
         );
     }
 
