@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import type { YearInfo } from '../../types';
 
-export function YearStrip({ years, selected, stagedCount, showStaged, stagedSelected, onSelect, onSelectStaged, onImport }: {
+export function YearStrip({ years, selected, stagedCount, showStaged, stagedSelected, onSelect, onSelectStaged, onImport, onAddNextYear, busy }: {
   years: YearInfo[];
   selected: number;
   stagedCount: number;
@@ -10,6 +10,8 @@ export function YearStrip({ years, selected, stagedCount, showStaged, stagedSele
   onSelect: (year: number) => void;
   onSelectStaged: () => void;
   onImport: () => void;
+  onAddNextYear: () => void;
+  busy: boolean;
 }) {
   const activeRef = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
@@ -40,6 +42,9 @@ export function YearStrip({ years, selected, stagedCount, showStaged, stagedSele
         {item.locked && <small>locked</small>}
       </button>)}
     </div>
-    <button className="button primary import-button" onClick={onImport}>＋ Import CSV</button>
+    <div className="year-strip-actions">
+      <button className="add-year-link" disabled={busy} onClick={onAddNextYear}>Add next year</button>
+      <button className="button primary import-button" onClick={onImport}>＋ Import CSV</button>
+    </div>
   </div>;
 }

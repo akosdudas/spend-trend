@@ -492,6 +492,22 @@ export function useWorkspace() {
     }
   };
 
+  const addNextYear = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      await saveQueue.current;
+      const existingYears = await api.years();
+      const nextYear = Math.max(...existingYears.map(item => item.year)) + 1;
+      await api.saveYear(nextYear, [], []);
+      await refresh(nextYear);
+    } catch (cause) {
+      setError(errorText(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const selected = years.find(item => item.year === year);
   const locked = selected?.locked ?? false;
   const legacy = selected?.state === 'legacy';
@@ -509,7 +525,7 @@ export function useWorkspace() {
     setViews, setGroupBy, setAnalysisFilters, setAnalysisFilterOptions, setChartType, setEditingViewIndex, setEditingDashboardView, setError, setNotice,
     refresh, runAnalysis, selectYear, persistRows, updateRow, updateStagedRow, previewImport, previewImportPath, suggestImportProfile, chooseImportFiles: api.chooseImportFiles, stageImports,
     testBankProfile, saveProfiles, commitStaged, applyRule, countRuleMatches, suggestRulePattern, splitRow, previewSplitAmount,
-    assignGroup, removeCategory, copyPreviousCategories, renameCategory, deleteRule, saveGlobalGroups, saveView, saveDashboardView, lockYear, unlockYear,
+    assignGroup, removeCategory, copyPreviousCategories, renameCategory, deleteRule, saveGlobalGroups, saveView, saveDashboardView, lockYear, unlockYear, addNextYear,
   };
 }
 

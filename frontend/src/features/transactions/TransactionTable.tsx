@@ -30,8 +30,6 @@ export function TransactionTable({ rows, categoryNames = [], onChange, onCommit,
     { accessorKey: 'notes', header: 'Notes', size: 42 },
   ], []);
   const table = useReactTable({ data: rows, columns, getCoreRowModel: getCoreRowModel() });
-  if (!rows.length) return <Empty>{emptyMessage}</Empty>;
-
   const openNote = (index: number) => {
     setNoteEditor({ index, value: rows[index].notes });
   };
@@ -49,6 +47,8 @@ export function TransactionTable({ rows, categoryNames = [], onChange, onCommit,
     document.addEventListener('pointerdown', handlePointerDown);
     return () => document.removeEventListener('pointerdown', handlePointerDown);
   }, [noteEditor, readOnly, onCommit]);
+  if (!rows.length) return <Empty>{emptyMessage}</Empty>;
+
   const renderNoteEditor = (index: number) => {
     if (noteEditor?.index !== index) return null;
     return <div className="note-popover" role="dialog" aria-label="Transaction note" ref={notePopoverRef}>

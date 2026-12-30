@@ -18,7 +18,7 @@ export function TransactionsScreen({ workspace }: {
     'rows' | 'staged' | 'parseErrors' | 'profiles' | 'year' | 'years' | 'locked' | 'legacy' | 'busy' |
      'groups' | 'rules' | 'assignGroup' | 'removeCategory' | 'copyPreviousCategories' | 'renameCategory' | 'setError' |
     'setStaged' | 'setParseErrors' | 'suggestRulePattern' | 'chooseImportFiles' | 'previewImportPath' | 'suggestImportProfile' |
-    'selectYear' | 'persistRows' | 'updateRow' | 'updateStagedRow' | 'stageImports' |
+     'selectYear' | 'persistRows' | 'updateRow' | 'updateStagedRow' | 'stageImports' | 'addNextYear' |
      'commitStaged' | 'countRuleMatches' | 'applyRule' | 'splitRow' | 'previewSplitAmount' | 'lockYear' | 'unlockYear'
   >;
 }) {
@@ -119,6 +119,8 @@ export function TransactionsScreen({ workspace }: {
       }}
       onSelectStaged={() => setView('staged')}
       onImport={() => setImporting(true)}
+      onAddNextYear={() => void workspace.addNextYear()}
+      busy={workspace.busy}
     />
     {showingStaged
       ? <>

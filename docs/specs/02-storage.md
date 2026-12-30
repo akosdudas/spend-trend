@@ -61,7 +61,9 @@ data homes and hand-edited maps without rewriting any year or altering historica
 - A row's year (folder) is its `date`'s year; an import spanning a year boundary writes into two
   folders.
 - A commit into a year with no folder **creates** `data/<year>/` with its `transactions.csv` and
-  `groups.json`. There is no explicit "new year" step.
+  `groups.json`.
+- The Transactions screen can create the year after the newest existing year with an empty
+  `transactions.csv` (header only) and `groups.json`.
 - A legacy year (`summary.csv`, no `transactions.csv`) cannot receive rows; a commit that would
   add a row to one is refused as a whole (`05`).
 - No id/hash column (no dedup); no group column (derived).

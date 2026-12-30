@@ -409,6 +409,20 @@ mod tests {
     }
 
     #[test]
+    fn saving_an_empty_year_creates_an_open_year_with_an_empty_transaction_file() {
+        let temp = tempfile::tempdir().unwrap();
+        super::save_year(temp.path(), 2027, &[], vec![]).unwrap();
+
+        assert_eq!(year_storage::list_years(temp.path()).unwrap(), vec![2027]);
+        assert_eq!(year_storage::state(temp.path(), 2027), year_storage::YearState::Open);
+        assert!(load_year(temp.path(), 2027).unwrap().is_empty());
+        assert_eq!(
+            fs::read_to_string(year_storage::transactions_path(temp.path(), 2027)).unwrap(),
+            "date,amount,currency,type,rawDescription,category,notes\n"
+        );
+    }
+
+    #[test]
     fn a_year_with_transactions_and_summary_reads_its_transactions() {
         let temp = tempfile::tempdir().unwrap();
         legacy_year(temp.path(), 2025);
