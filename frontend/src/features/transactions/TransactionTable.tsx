@@ -72,9 +72,14 @@ export function TransactionTable({ rows, categoryNames = [], onChange, onCommit,
       </button> : !readOnly && <button className="note-add-button" aria-label="Add note" title="Add note" onClick={() => openNote(index)}>+</button>}
       {renderNoteEditor(index)}
     </td>;
-    return <td key={cell.id}>{field === 'type'
+    return <td key={cell.id}>{field === 'category'
+      ? <select className="category-select" aria-label="Category" value={value} disabled={readOnly} onChange={event => onChange(index, { category: event.target.value })} onBlur={() => onCommit?.(index)}>
+        <option value=""></option>
+        {categoryNames.map(name => <option key={name} value={name}>{name}</option>)}
+      </select>
+      : field === 'type'
       ? <select value={value} disabled={readOnly} onChange={event => onChange(index, { type: event.target.value as Transaction['type'] })} onBlur={() => onCommit?.(index)}><option value="expense">Expense</option><option value="income">Income</option>{allowSkip && <option value="skip">Skip</option>}</select>
-      : <input aria-label={String(cell.column.columnDef.header)} type={field === 'date' ? 'date' : 'text'} list={field === 'category' ? 'category-options' : undefined} value={value} disabled={readOnly || field === 'date'} onChange={event => onChange(index, { [field]: event.target.value })} onBlur={() => {
+      : <input aria-label={String(cell.column.columnDef.header)} type={field === 'date' ? 'date' : 'text'} value={value} disabled={readOnly || field === 'date'} onChange={event => onChange(index, { [field]: event.target.value })} onBlur={() => {
         const patch = field === 'amount' ? { amount: normalizeTypedAmount(value) } : undefined;
         if (patch) onChange(index, patch);
         onCommit?.(index, patch);
