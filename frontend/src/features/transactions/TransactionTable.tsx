@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { flexRender, getCoreRowModel, useReactTable, type ColumnDef } from '@tanstack/react-table';
 import type { Transaction } from '../../types';
 import { Empty } from '../../components/common';
+import { EditableDropdown } from '../../components/EditableDropdown';
 import { normalizeTypedAmount } from './amountInput';
 import { formatDate } from '../../dateFormat';
 
@@ -62,7 +63,7 @@ export function TransactionTable({ rows, categoryNames = [], onChange, onCommit,
     </div>;
   };
 
-  return <div className="table-scroll"><datalist id="category-options">{categoryNames.map(name => <option key={name} value={name} />)}</datalist><table className="data-table"><thead>{table.getHeaderGroups().map(group => <tr key={group.id}>{group.headers.map(header => <th key={header.id} style={{ width: header.getSize() }}>{flexRender(header.column.columnDef.header, header.getContext())}</th>)}<th aria-label="Actions" style={{ width: 116 }} /></tr>)}</thead><tbody>{table.getRowModel().rows.map(row => <tr key={row.id}>{row.getVisibleCells().map(cell => {
+  return <div className="table-scroll"><table className="data-table"><thead>{table.getHeaderGroups().map(group => <tr key={group.id}>{group.headers.map(header => <th key={header.id} style={{ width: header.getSize() }}>{flexRender(header.column.columnDef.header, header.getContext())}</th>)}<th aria-label="Actions" style={{ width: 116 }} /></tr>)}</thead><tbody>{table.getRowModel().rows.map(row => <tr key={row.id}>{row.getVisibleCells().map(cell => {
     const index = row.index;
     const key = cell.column.id;
     const value = String(cell.getValue() ?? '');
@@ -70,10 +71,7 @@ export function TransactionTable({ rows, categoryNames = [], onChange, onCommit,
     return <td key={cell.id} className={field === 'date' ? 'transaction-date-cell' : undefined}>{field === 'date'
       ? formatDate(value, showYear)
       : field === 'category'
-      ? <select className="category-select" aria-label="Category" value={value} disabled={readOnly} onChange={event => onChange(index, { category: event.target.value })} onBlur={() => onCommit?.(index)}>
-        <option value=""></option>
-        {categoryNames.map(name => <option key={name} value={name}>{name}</option>)}
-      </select>
+      ? <EditableDropdown ariaLabel="Category" value={value} options={categoryNames} disabled={readOnly} onChange={category => onChange(index, { category })} onCommit={category => onCommit?.(index, { category })} />
       : field === 'type'
       ? <select value={value} disabled={readOnly} onChange={event => onChange(index, { type: event.target.value as Transaction['type'] })} onBlur={() => onCommit?.(index)}><option value="expense">Expense</option><option value="income">Income</option>{allowSkip && <option value="skip">Skip</option>}</select>
       : <input aria-label={String(cell.column.columnDef.header)} type="text" value={value} disabled={readOnly} onChange={event => onChange(index, { [field]: event.target.value })} onBlur={() => {

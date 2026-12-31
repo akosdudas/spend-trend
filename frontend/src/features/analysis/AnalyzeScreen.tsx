@@ -3,6 +3,7 @@ import type { Workspace } from '../../app/useWorkspace';
 import { DataTable } from '../../components/common';
 import { AnalysisChart } from '../../components/AnalysisChart';
 import type { AnalysisFilterField, AnalysisFilters, SavedView } from '../../types';
+import { sortAlphabetically } from '../../utils/sortAlphabetically';
 
 const filterFields: { field: AnalysisFilterField; label: string }[] = [
   { field: 'year', label: 'Year' },
@@ -109,7 +110,7 @@ export function AnalyzeScreen({ workspace }: {
             const newField = event.target.value as AnalysisFilterField;
             if (newField !== field) changeActiveField(field, newField);
           }}>{filterFields.map(item => <option key={item.field} value={item.field} disabled={item.field !== field && usedFields.has(item.field)}>{item.label}</option>)}</select></label>
-          <label>Equals / any of<FilterValueDropdown options={workspace.analysisFilterOptions[field] ?? []} selected={values} onChange={next => chooseValues(field, next)} /></label>
+          <label>Equals / any of<FilterValueDropdown options={sortAlphabetically(workspace.analysisFilterOptions[field] ?? [])} selected={values} onChange={next => chooseValues(field, next)} /></label>
           <button className="filter-remove" aria-label={`Remove ${field} filter`} onClick={() => updateFilters(Object.fromEntries(Object.entries(workspace.analysisFilters).filter(([key]) => key !== field)) as AnalysisFilters)}>×</button>
         </div>)}
         {pendingFilters.map(pending => <div className="analysis-filter-row" key={pending.field ? `filter-${pending.field}` : `pending-${pending.id}`}>
@@ -117,7 +118,7 @@ export function AnalyzeScreen({ workspace }: {
             <option value="">Choose property</option>
             {filterFields.map(item => <option key={item.field} value={item.field} disabled={item.field !== pending.field && usedFields.has(item.field)}>{item.label}</option>)}
           </select></label>
-          <label>Equals / any of<FilterValueDropdown options={pending.field ? workspace.analysisFilterOptions[pending.field] ?? [] : []} selected={[]} onChange={values => pending.field && chooseValues(pending.field, values, pending.id)} /></label>
+           <label>Equals / any of<FilterValueDropdown options={sortAlphabetically(pending.field ? workspace.analysisFilterOptions[pending.field] ?? [] : [])} selected={[]} onChange={values => pending.field && chooseValues(pending.field, values, pending.id)} /></label>
           <button className="filter-remove" aria-label="Remove filter row" onClick={() => setPendingFilters(current => current.filter(item => item.id !== pending.id))}>×</button>
         </div>)}
         {!activeFilters.length && !pendingFilters.length && <small className="filter-empty">No filters — all available data is included.</small>}

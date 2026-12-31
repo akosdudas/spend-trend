@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { Workspace } from '../../app/useWorkspace';
+import { EditableDropdown } from '../../components/EditableDropdown';
+import { sortAlphabetically } from '../../utils/sortAlphabetically';
 import { expenseRulesTargeting, updateRulesForRename, type RenameRuleChoice } from './categoryRename';
 
 export function CategoriesPanel({ workspace, previousYear }: {
@@ -9,7 +11,7 @@ export function CategoriesPanel({ workspace, previousYear }: {
   previousYear: number | null;
 }) {
   const { year, locked, legacy, groups } = workspace;
-  const categories = [...new Set([...Object.keys(groups.mapped), ...groups.used])].sort();
+  const categories = sortAlphabetically([...new Set([...Object.keys(groups.mapped), ...groups.used])]);
   const groupNames = groups.globalGroups;
   const used = new Set(groups.used);
   const [draftCategory, setDraftCategory] = useState('');
@@ -49,7 +51,6 @@ export function CategoriesPanel({ workspace, previousYear }: {
       </div>
       {!locked && previousYear !== null && <button className="button secondary" onClick={() => void workspace.copyPreviousCategories()}>Copy from {previousYear}</button>}
     </div>
-    <datalist id="category-group-options">{groupNames.map(name => <option key={name} value={name} />)}</datalist>
     {categories.length === 0
       ? <p className="muted">No categories yet. Add one below, or import transactions.</p>
       : <div className="table-scroll">
@@ -59,6 +60,7 @@ export function CategoriesPanel({ workspace, previousYear }: {
             key={category}
             category={category}
             group={groups.mapped[category] ?? ''}
+            groupNames={groupNames}
             inUse={used.has(category)}
             readOnly={locked}
             renameable={!legacy}
@@ -71,7 +73,7 @@ export function CategoriesPanel({ workspace, previousYear }: {
       </div>}
     {!locked && <div className="category-draft">
       <input aria-label="New category" placeholder="New category" value={draftCategory} onChange={event => setDraftCategory(event.target.value)} />
-      <input aria-label="Group for new category" list="category-group-options" placeholder="Group" value={draftGroup} onChange={event => setDraftGroup(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') addDraft(); }} />
+      <EditableDropdown ariaLabel="Group for new category" value={draftGroup} options={groupNames} placeholder="Group" className={draftGroup ? '' : 'missing-group'} onChange={setDraftGroup} onKeyDown={event => { if (event.key === 'Enter') addDraft(); }} />
       <button className="button secondary" disabled={!draftCategory.trim() || !draftGroup.trim()} onClick={addDraft}>Add category</button>
     </div>}
     {pendingRename && <div className="modal-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setPendingRename(null); }}>
@@ -89,9 +91,10 @@ export function CategoriesPanel({ workspace, previousYear }: {
   </section>;
 }
 
-function CategoryRow({ category, group, inUse, readOnly, renameable, onGroup, onRename, onRemove, onInvalid }: {
+function CategoryRow({ category, group, groupNames, inUse, readOnly, renameable, onGroup, onRename, onRemove, onInvalid }: {
   category: string;
   group: string;
+  groupNames: string[];
   inUse: boolean;
   readOnly: boolean;
   renameable: boolean;
@@ -108,20 +111,19 @@ function CategoryRow({ category, group, inUse, readOnly, renameable, onGroup, on
   const commitName = () => {
     const next = name.trim();
     if (!next) { setName(category); onInvalid('A category name cannot be empty.'); return; }
-    if (next !== category) {
+  if (next !== category) {
       setName(category);
       onRename(next);
     }
   };
-  const commitGroup = () => {
-    const next = draftGroup.trim();
+  const commitGroupValue = (value: string) => {
+    const next = value.trim();
     if (!next) { setDraftGroup(group); onInvalid(`Choose a group for ${category}.`); return; }
     if (next !== group) onGroup(next);
   };
-
   return <tr>
     <td><input aria-label={`Category ${category}`} value={name} disabled={readOnly || !renameable} onChange={event => setName(event.target.value)} onBlur={commitName} /></td>
-    <td><input aria-label={`Group for ${category}`} list="category-group-options" placeholder="Choose group" value={draftGroup} disabled={readOnly} className={draftGroup ? '' : 'missing-group'} onChange={event => setDraftGroup(event.target.value)} onBlur={commitGroup} /></td>
+    <td><EditableDropdown ariaLabel={`Group for ${category}`} value={draftGroup} options={groupNames} disabled={readOnly} className={draftGroup ? '' : 'missing-group'} onChange={setDraftGroup} onCommit={commitGroupValue} /></td>
     <td className="readonly-cell">{inUse ? 'in use' : 'not used yet'}</td>
     <td className="row-actions">{!readOnly && !inUse && <button className="icon-button danger" aria-label={`Remove ${category}`} title="Remove" onClick={onRemove}>×</button>}</td>
   </tr>;

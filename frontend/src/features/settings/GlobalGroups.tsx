@@ -1,21 +1,23 @@
 import { useState } from 'react';
 import type { Workspace } from '../../app/useWorkspace';
+import { sortAlphabetically } from '../../utils/sortAlphabetically';
 
 export function GlobalGroups({ workspace }: {
   workspace: Pick<Workspace, 'globalGroups' | 'years' | 'saveGlobalGroups'>;
 }) {
   const [draft, setDraft] = useState('');
-  const names = workspace.globalGroups.names;
+  const storedNames = workspace.globalGroups.names;
+  const names = sortAlphabetically(storedNames);
 
   const add = () => {
     const name = draft.trim();
-    if (!name || names.includes(name)) return;
-    void workspace.saveGlobalGroups([...names, name]);
+    if (!name || storedNames.includes(name)) return;
+    void workspace.saveGlobalGroups([...storedNames, name]);
     setDraft('');
   };
 
   const remove = (name: string) => {
-    void workspace.saveGlobalGroups(names.filter(item => item !== name));
+    void workspace.saveGlobalGroups(storedNames.filter(item => item !== name));
   };
 
   return <section className="panel">
@@ -41,7 +43,7 @@ export function GlobalGroups({ workspace }: {
     </div> : <p className="muted">No global groups yet.</p>}
     <div className="category-draft">
       <input aria-label="New global expense group" placeholder="New group name" value={draft} onChange={event => setDraft(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') add(); }} />
-      <button className="button secondary" disabled={!draft.trim() || names.includes(draft.trim())} onClick={add}>Add group</button>
+      <button className="button secondary" disabled={!draft.trim() || storedNames.includes(draft.trim())} onClick={add}>Add group</button>
     </div>
     <p className="settings-note">To replace a group, add its replacement and explicitly reassign categories in each affected year. Locked years must be unlocked first.</p>
   </section>;

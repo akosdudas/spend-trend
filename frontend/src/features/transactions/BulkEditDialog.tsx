@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { BulkConversionPreview, BulkEditOperation, Transaction } from '../../types';
 import { LongDateInput } from '../../components/LongDateInput';
+import { sortAlphabetically } from '../../utils/sortAlphabetically';
 import { formatDate } from '../../dateFormat';
 import type { TransactionFilters } from './transactionFilters';
 import { buildBulkEditOperation, bulkCandidateIndexes, candidateRowClass, currencyChoices, seedBulkEditFilters, selectionForCandidates, toggleSelection, type BulkEditMode } from './bulkEditModel';
@@ -66,7 +67,7 @@ export function BulkEditDialog({
   }, [selectionKey]);
   const checkedCount = candidates.filter(index => selected.has(index)).length;
   const allChecked = candidates.length > 0 && checkedCount === candidates.length;
-  const categoryOptions = categories[targetType];
+  const categoryOptions = sortAlphabetically(categories[targetType]);
   const previewRows = candidates.map(index => rows[index]);
 
   useEffect(() => {
@@ -91,7 +92,7 @@ export function BulkEditDialog({
   const operation: BulkEditOperation = buildBulkEditOperation(mode, targetType, category, sourceCurrency, targetCurrency, rate, direction, keepOriginalInNotes);
   const applyLabel = mode === 'assign' ? `Assign to ${checkedCount} rows`
     : mode === 'convert' ? `Convert ${checkedCount} rows` : `Delete ${checkedCount} rows`;
-  const categoryNames = [...new Set([...categories.expense, ...categories.income, ...rows.map(row => row.category).filter(Boolean)])].sort();
+  const categoryNames = sortAlphabetically([...new Set([...categories.expense, ...categories.income, ...rows.map(row => row.category).filter(Boolean)])]);
 
   const submit = async () => {
     if (!canApply) return;

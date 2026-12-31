@@ -82,6 +82,18 @@ button { cursor: pointer; }
 .long-date-input input[type='date']::-webkit-datetime-edit { color: transparent; opacity: 0; }
 .long-date-input > span { position: absolute; inset: 0 34px 0 9px; display: flex; align-items: center; overflow: hidden; color: #536259; font-size: 10px; white-space: nowrap; pointer-events: none; }
 .transaction-date-cell { color: #48594e; font-size: 10px; }
+.category-draft .editable-dropdown { width: 200px; height: 34px; }
+.category-table .editable-dropdown { position: relative; display: flex; width: 100%; min-width: 180px; height: 29px; }
+.data-table .editable-dropdown { width: 100%; height: 29px; }
+.editable-dropdown { position: relative; display: flex; box-sizing: border-box; border: 1px solid #dfe5df; border-radius: 5px; background: #fff; color: #536259; }
+.editable-dropdown input { box-sizing: border-box; flex: 1; width: 0; min-width: 0; height: 100%; padding: 0 5px; border: 0; border-radius: inherit; background: transparent; color: inherit; font-family: inherit; font-size: 10px; outline: none; }
+.category-draft .editable-dropdown input { padding-left: 9px; font-size: 10px; }
+.editable-dropdown-toggle { display: grid; flex: 0 0 25px; place-items: center; padding: 0; border: 0; border-radius: 0 4px 4px 0; background: transparent; color: #536259; }
+.editable-dropdown-toggle:hover, .editable-dropdown-toggle:focus-visible { background: #f1f5f1; outline: none; }
+.editable-dropdown-toggle svg { width: 10px; height: 7px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.4; }
+.editable-dropdown-options { position: fixed; z-index: 30; overflow: auto; border: 1px solid #dfe5df; border-radius: 5px; background: #fff; box-shadow: 0 5px 14px rgba(32, 50, 40, .14); color: #536259; font-size: 10px; }
+.editable-dropdown-options > div { padding: 7px 9px; cursor: pointer; }
+.editable-dropdown-options > div:hover, .editable-dropdown-options > div.active { background: #edf4ee; color: #34443b; }
 .data-table .row-actions { width: 116px; min-width: 116px; }
 .note-icon-button.no-note { opacity: .12; }
 .note-icon-button.no-note:hover, .note-icon-button.no-note:focus-visible { opacity: .8; }

@@ -14,6 +14,7 @@ import { YearStrip } from './YearStrip';
 import { filterTransactionIndexes } from './transactionFilters';
 import type { BulkEditOperation } from '../../types';
 import { applyBulkEditInView, stagedBulkEditAvailability, yearBulkEditAvailability } from './bulkEditModel';
+import { sortAlphabetically } from '../../utils/sortAlphabetically';
 
 type SubTab = 'transactions' | 'categories';
 type TransactionsView = 'year' | 'staged';
@@ -57,21 +58,23 @@ export function TransactionsScreen({ workspace }: {
     setFromDate('');
     setToDate('');
   }, [year]);
-  const categoryNames = [...new Set([...Object.keys(workspace.groups.mapped), ...workspace.groups.used])].sort();
-  const stagedCategoryNames = [...new Set([...categoryNames, ...staged.map(row => row.category).filter(Boolean)])].sort();
+  const categoryNames = sortAlphabetically([...new Set([...Object.keys(workspace.groups.mapped), ...workspace.groups.used])]);
+  const stagedCategoryNames = sortAlphabetically([...new Set([...categoryNames, ...staged.map(row => row.category).filter(Boolean)])]);
   const ruleCategories: Record<'income' | 'expense', string[]> = {
     income: [...new Set([
       ...rows.filter(row => row.type === 'income').map(row => row.category),
       ...staged.filter(row => row.type === 'income').map(row => row.category),
       ...workspace.rules.filter(rule => rule.type === 'income').map(rule => rule.category ?? ''),
-    ].filter(Boolean))].sort(),
+    ].filter(Boolean))],
     expense: [...new Set([
       ...categoryNames,
       ...rows.filter(row => row.type === 'expense').map(row => row.category),
       ...staged.filter(row => row.type === 'expense').map(row => row.category),
       ...workspace.rules.filter(rule => rule.type === 'expense').map(rule => rule.category ?? ''),
-    ].filter(Boolean))].sort(),
+    ].filter(Boolean))],
   };
+  ruleCategories.income = sortAlphabetically(ruleCategories.income);
+  ruleCategories.expense = sortAlphabetically(ruleCategories.expense);
 
   const makeRule = async (source: Transaction) => {
     try {
