@@ -17,7 +17,6 @@ pub fn pointer_file() -> Option<PathBuf> {
         Some(home.join(".spend-trend/location"))
     }
 }
-
 fn legacy_pointer_file() -> Option<PathBuf> {
     let home = dirs::home_dir()?;
     #[cfg(target_os = "macos")]

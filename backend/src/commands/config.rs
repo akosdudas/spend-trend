@@ -3,7 +3,7 @@ use crate::{
         config as config_application,
         grouping::{GroupCatalog, GroupView},
     },
-    domain::groups::GroupAssignment,
+    domain::{categories::YearCategories, groups::GroupAssignment},
     storage::config as config_storage,
 };
 use serde_json::Value;
@@ -20,7 +20,7 @@ pub fn load_group_editor(year: i32, state: State<'_, AppState>) -> Result<GroupV
 pub fn assign_groups(
     year: i32,
     assignments: Vec<GroupAssignment>,
-    expected_map: std::collections::BTreeMap<String, String>,
+    expected_categories: YearCategories,
     catalog_revision: String,
     state: State<'_, AppState>,
 ) -> Result<GroupView, String> {
@@ -28,7 +28,7 @@ pub fn assign_groups(
         state.home()?,
         year,
         &assignments,
-        &expected_map,
+        &expected_categories,
         &catalog_revision,
     )
 }
@@ -50,20 +50,32 @@ pub fn save_global_groups(
 #[tauri::command]
 pub fn remove_category(
     year: i32,
+    kind: String,
     category: String,
-    expected_map: std::collections::BTreeMap<String, String>,
+    expected_categories: YearCategories,
     state: State<'_, AppState>,
 ) -> Result<GroupView, String> {
-    config_application::remove_category(state.home()?, year, &category, &expected_map)
+    config_application::remove_category(state.home()?, year, &kind, &category, &expected_categories)
+}
+
+#[tauri::command]
+pub fn add_category(
+    year: i32,
+    kind: String,
+    category: String,
+    expected_categories: YearCategories,
+    state: State<'_, AppState>,
+) -> Result<GroupView, String> {
+    config_application::add_category(state.home()?, year, &kind, &category, &expected_categories)
 }
 
 #[tauri::command]
 pub fn copy_previous_categories(
     year: i32,
-    expected_map: std::collections::BTreeMap<String, String>,
+    expected_categories: YearCategories,
     state: State<'_, AppState>,
 ) -> Result<GroupView, String> {
-    config_application::copy_previous_categories(state.home()?, year, &expected_map)
+    config_application::copy_previous_categories(state.home()?, year, &expected_categories)
 }
 
 #[tauri::command]

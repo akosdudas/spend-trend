@@ -15,6 +15,7 @@ import type { BulkEditOperation } from '../../types';
 import { applyBulkEditInView, stagedBulkEditAvailability, yearBulkEditAvailability } from './bulkEditModel';
 import { sortAlphabetically } from '../../utils/sortAlphabetically';
 import { useStickyTransactionFilters } from './useStickyTransactionFilters';
+import { transactionCategoryPools } from './categoryOptions';
 
 type SubTab = 'transactions' | 'categories';
 type TransactionsView = 'year' | 'staged';
@@ -22,7 +23,7 @@ type TransactionsView = 'year' | 'staged';
 export function TransactionsScreen({ workspace }: {
   workspace: Pick<Workspace,
     'rows' | 'staged' | 'parseErrors' | 'profiles' | 'year' | 'years' | 'locked' | 'legacy' | 'busy' |
-     'groups' | 'rules' | 'assignGroup' | 'removeCategory' | 'copyPreviousCategories' | 'renameCategory' | 'setError' |
+     'groups' | 'rules' | 'assignGroup' | 'addCategory' | 'removeCategory' | 'copyPreviousCategories' | 'renameCategory' | 'setError' |
     'setStaged' | 'setParseErrors' | 'suggestRulePattern' | 'chooseImportFiles' | 'previewImportPath' | 'suggestImportProfile' |
      'selectYear' | 'persistRows' | 'updateRow' | 'updateStagedRow' | 'stageImports' | 'addNextYear' |
      'commitStaged' | 'countRuleMatches' | 'applyRule' | 'splitRow' | 'previewSplitAmount' | 'lockYear' | 'unlockYear'
@@ -60,23 +61,15 @@ export function TransactionsScreen({ workspace }: {
     setFromDate('');
     setToDate('');
   }, [year]);
-  const categoryNames = sortAlphabetically([...new Set([...Object.keys(workspace.groups.mapped), ...workspace.groups.used])]);
+  const ruleCategories = transactionCategoryPools(
+    Object.keys(workspace.groups.categories.expense),
+    Object.keys(workspace.groups.categories.income),
+    rows,
+    staged,
+    workspace.rules,
+  );
+  const categoryNames = sortAlphabetically([...new Set([...ruleCategories.expense, ...ruleCategories.income])]);
   const stagedCategoryNames = sortAlphabetically([...new Set([...categoryNames, ...staged.map(row => row.category).filter(Boolean)])]);
-  const ruleCategories: Record<'income' | 'expense', string[]> = {
-    income: [...new Set([
-      ...rows.filter(row => row.type === 'income').map(row => row.category),
-      ...staged.filter(row => row.type === 'income').map(row => row.category),
-      ...workspace.rules.filter(rule => rule.type === 'income').map(rule => rule.category ?? ''),
-    ].filter(Boolean))],
-    expense: [...new Set([
-      ...categoryNames,
-      ...rows.filter(row => row.type === 'expense').map(row => row.category),
-      ...staged.filter(row => row.type === 'expense').map(row => row.category),
-      ...workspace.rules.filter(rule => rule.type === 'expense').map(rule => rule.category ?? ''),
-    ].filter(Boolean))],
-  };
-  ruleCategories.income = sortAlphabetically(ruleCategories.income);
-  ruleCategories.expense = sortAlphabetically(ruleCategories.expense);
 
   const makeRule = async (source: Transaction) => {
     try {
@@ -202,7 +195,7 @@ export function TransactionsScreen({ workspace }: {
                 rows={stagedIndexes.map(index => staged[index])}
                 allowSkip
                 emptyMessage={hasActiveStagedFilters ? 'No staged rows match these filters.' : undefined}
-                categoryNames={stagedCategoryNames}
+                categoryNames={ruleCategories}
                 onChange={(index, patch) => workspace.updateStagedRow(stagedIndexes[index], patch)}
                 onDelete={index => {
                   const original = stagedIndexes[index];
@@ -263,7 +256,7 @@ export function TransactionsScreen({ workspace }: {
                   showYear={false}
                   emptyMessage={rows.length && hasActiveFilters ? 'No transactions match these filters.' : undefined}
                   readOnly={workspace.locked}
-                  categoryNames={categoryNames}
+                  categoryNames={ruleCategories}
                   onChange={(index, patch) => workspace.updateRow(originalIndex(index), patch)}
                   onCommit={(index, patch) => void workspace.persistRows(patch
                     ? rows.map((row, rowIndex) => rowIndex === originalIndex(index) ? { ...row, ...patch } : row)

@@ -7,7 +7,9 @@ import type {
 
 export type ChartType = NonNullable<SavedView['chart']>;
 
-const emptyGroups: GroupView = { mapped: {}, used: [], globalGroups: [], catalogRevision: '' };
+const emptyGroups: GroupView = {
+  categories: { income: {}, expense: {} }, mapped: {}, used: [], incomeUsed: [], globalGroups: [], catalogRevision: '',
+};
 const emptyGroupCatalog: GroupCatalog = { names: [], revision: '', references: {} };
 
 // Keep the requested year when it has data; otherwise fall back to the newest year that does.
@@ -341,7 +343,7 @@ export function useWorkspace() {
     setError('');
     setNotice('');
     try {
-      setGroups(await api.assignGroups(year, [{ year, category, group }], groups.mapped, globalGroups.revision));
+      setGroups(await api.assignGroups(year, [{ year, category, group }], groups.categories, globalGroups.revision));
       await loadGroups(year);
     } catch (cause) {
       await loadGroups(year).catch(() => undefined);
@@ -349,11 +351,23 @@ export function useWorkspace() {
     }
   };
 
-  const removeCategory = async (category: string) => {
+  const addCategory = async (kind: 'income' | 'expense', category: string) => {
     setError('');
     setNotice('');
     try {
-      setGroups(await api.removeCategory(year, category, groups.mapped));
+      setGroups(await api.addCategory(year, kind, category, groups.categories));
+      await loadGroups(year);
+    } catch (cause) {
+      await loadGroups(year).catch(() => undefined);
+      setError(errorText(cause));
+    }
+  };
+
+  const removeCategory = async (category: string, kind: 'income' | 'expense' = 'expense') => {
+    setError('');
+    setNotice('');
+    try {
+      setGroups(await api.removeCategory(year, kind, category, groups.categories));
       await loadGroups(year);
     } catch (cause) {
       await loadGroups(year).catch(() => undefined);
@@ -364,30 +378,31 @@ export function useWorkspace() {
   const copyPreviousCategories = async () => {
     setError('');
     setNotice('');
-    const before = Object.keys(groups.mapped).length;
+    const before = Object.keys(groups.categories.income).length + Object.keys(groups.categories.expense).length;
     try {
-      const next = await api.copyPreviousCategories(year, groups.mapped);
+      const next = await api.copyPreviousCategories(year, groups.categories);
       setGroups(next);
       await loadGroups(year);
-      setNotice(`Copied ${Object.keys(next.mapped).length - before} categories into ${year}`);
+      setNotice(`Copied ${Object.keys(next.categories.income).length + Object.keys(next.categories.expense).length - before} categories into ${year}`);
     } catch (cause) {
       await loadGroups(year).catch(() => undefined);
       setError(errorText(cause));
     }
   };
 
-  const renameCategory = async (from: string, to: string, updateMatchingRules: boolean) => {
+  const renameCategory = async (kind: 'income' | 'expense', from: string, to: string, updateMatchingRules: boolean) => {
     setError('');
     setNotice('');
     try {
       await saveQueue.current;
       const nextRuleSet = await api.renameCategory(
         year,
+        kind,
         from,
         to,
         updateMatchingRules,
         savedRows.current,
-        groups.mapped,
+        groups.categories,
         rules,
         rulesRevision,
       );
@@ -539,7 +554,7 @@ export function useWorkspace() {
     setViews, setGroupBy, setAnalysisFilters, setAnalysisFilterOptions, setChartType, setEditingViewIndex, setEditingDashboardView, setError, setNotice,
     refresh, runAnalysis, selectYear, persistRows, updateRow, updateStagedRow, previewImport, previewImportPath, suggestImportProfile, chooseImportFiles: api.chooseImportFiles, stageImports,
     testBankProfile, saveProfiles, commitStaged, applyRule, countRuleMatches, suggestRulePattern, splitRow, previewSplitAmount, previewBulkConversion, applyBulkEdit,
-    assignGroup, removeCategory, copyPreviousCategories, renameCategory, deleteRule, saveGlobalGroups, saveView, saveDashboardView, lockYear, unlockYear, addNextYear,
+    assignGroup, addCategory, removeCategory, copyPreviousCategories, renameCategory, deleteRule, saveGlobalGroups, saveView, saveDashboardView, lockYear, unlockYear, addNextYear,
   };
 }
 

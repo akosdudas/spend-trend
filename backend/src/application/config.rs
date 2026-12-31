@@ -122,14 +122,14 @@ pub fn assign_groups(
     home: &Path,
     year: i32,
     assignments: &[GroupAssignment],
-    expected_map: &std::collections::BTreeMap<String, String>,
+    expected_categories: &crate::domain::categories::YearCategories,
     expected_catalog_revision: &str,
 ) -> Result<GroupView, String> {
     grouping::assign_groups(
         home,
         year,
         assignments,
-        expected_map,
+        expected_categories,
         expected_catalog_revision,
     )
 }
@@ -153,18 +153,29 @@ pub fn group_suggestion(home: &Path, year: i32, category: &str) -> Result<Option
 pub fn remove_category(
     home: &Path,
     year: i32,
+    kind: &str,
     category: &str,
-    expected_map: &std::collections::BTreeMap<String, String>,
+    expected_categories: &crate::domain::categories::YearCategories,
 ) -> Result<GroupView, String> {
-    grouping::remove_category(home, year, category, expected_map)
+    grouping::remove_category(home, year, kind, category, expected_categories)
+}
+
+pub fn add_category(
+    home: &Path,
+    year: i32,
+    kind: &str,
+    category: &str,
+    expected_categories: &crate::domain::categories::YearCategories,
+) -> Result<GroupView, String> {
+    grouping::add_category(home, year, kind, category, expected_categories)
 }
 
 pub fn copy_previous_categories(
     home: &Path,
     year: i32,
-    expected_map: &std::collections::BTreeMap<String, String>,
+    expected_categories: &crate::domain::categories::YearCategories,
 ) -> Result<GroupView, String> {
-    grouping::copy_from_previous(home, year, expected_map)
+    grouping::copy_from_previous(home, year, expected_categories)
 }
 
 #[cfg(test)]
@@ -211,20 +222,20 @@ mod tests {
                 temp.path(),
                 2025,
                 std::slice::from_ref(&assignment),
-                &view.mapped,
+                &view.categories,
                 &view.catalog_revision,
             )
             .unwrap_err(),
             "Year 2025 is locked. Unlock it before editing."
         );
-        assert!(!years::groups_path(temp.path(), 2025).exists());
+        assert!(!years::categories_path(temp.path(), 2025).exists());
 
         years::unlock(temp.path(), 2025).unwrap();
         let saved = assign_groups(
             temp.path(),
             2025,
             &[assignment],
-            &view.mapped,
+            &view.categories,
             &view.catalog_revision,
         )
         .unwrap();

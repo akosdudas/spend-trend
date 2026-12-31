@@ -29,6 +29,7 @@ pub fn run() {
             commands::config::load_global_groups,
             commands::config::save_global_groups,
             commands::config::assign_groups,
+            commands::config::add_category,
             commands::config::remove_category,
             commands::config::copy_previous_categories,
             commands::config::group_suggestion,

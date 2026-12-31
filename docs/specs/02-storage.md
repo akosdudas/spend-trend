@@ -30,14 +30,14 @@ repo (resolution in `08-tech-stack.md`). The repo ships no config or data.
   data/
     2019/
       summary.csv          # legacy year: annual sums, no transactions
-      groups.json          # that year's category → group map
+      categories.json      # typed categories; expense category → group
     2025/
       transactions.csv     # per-transaction rows
-      groups.json
+      categories.json
       locked               # empty marker: the year is read-only
     2026/
       transactions.csv
-      groups.json
+      categories.json
 ```
 
 - `config/` is small hand-editable JSON; `data/` is one folder per year.
@@ -54,7 +54,7 @@ deactivate other rules.
 
 **`config/groups.json`** is a JSON array of distinct, nonblank global group names, for example
 `["Housing", "Trips"]`. Names remain available even when no year uses them. On load the available
-set also includes every group name found in the existing year maps, including locked and legacy
+set also includes every group name found in the per-year category catalogs, including locked and legacy
 years; on the next global-group save those names are preserved in the catalog. This supports existing
 data homes and hand-edited maps without rewriting any year or altering historical assignments.
 
@@ -68,9 +68,9 @@ data homes and hand-edited maps without rewriting any year or altering historica
 - A row's year (folder) is its `date`'s year; an import spanning a year boundary writes into two
   folders.
 - A commit into a year with no folder **creates** `data/<year>/` with its `transactions.csv` and
-  `groups.json`.
+  `categories.json`.
 - The Transactions screen can create the year after the newest existing year with an empty
-  `transactions.csv` (header only) and `groups.json`.
+  `transactions.csv` (header only) and `categories.json`.
 - A legacy year (`summary.csv`, no `transactions.csv`) cannot receive rows; a commit that would
   add a row to one is refused as a whole (`05`).
 - No id/hash column (no dedup); no group column (derived).
@@ -79,9 +79,11 @@ data homes and hand-edited maps without rewriting any year or altering historica
 the folder). Hand-written; the app never generates it. Ignored when the folder has a
 `transactions.csv`.
 
-**`groups.json`** — the year's `category → group` map, group-first (`01-domain-model.md`). It holds the
-year's set-up expense categories and their assignments. Used categories without an assignment remain
-visible through the year's rows and can be saved; locking requires their assignments to be completed.
+**`categories.json`** — an object with `income` and `expense` maps keyed by category name
+(`01-domain-model.md`). Income values are always `null`. Expense values are the assigned global group
+name or `null` when no group is assigned. Both maps retain unused categories so they can be prepared
+ahead of transactions. Rows used in the year also appear in the corresponding type pool. Locking
+requires groups for all used expense categories.
 
 **`locked`** — empty marker file. Its presence locks the year.
 
@@ -95,7 +97,7 @@ prevent accidental changes to settled data.
 - **Lock** — refused while any used expense category lacks a group (`01-domain-model.md`), naming the
   category; otherwise creates `locked`.
 - **Unlock** — removes `locked`. Nothing else changes.
-- While locked, the app refuses every change to the year's transactions and group map, including
+- While locked, the app refuses every change to the year's transactions and category catalog, including
   imports into it. The refusal happens before anything is written.
 - Locking never changes what analysis reads: transactions stay in full detail.
 - The lock guards against changes made in the app, not edits to the files themselves.
@@ -112,7 +114,7 @@ incomplete while the app runs.
   before the error is shown with the file path.
 - **Strict loading:** a transaction or summary file with an incomplete row, or a transaction file
   without its header columns, is an error, never partial data.
-- **No silent overwrite:** saving edits to a year's transactions or group map, global groups, or rules
+- **No silent overwrite:** saving edits to a year's transactions or category catalog, global groups, or rules
   is refused when the file no longer matches what was loaded. Import re-reads the file just before
   appending.
 - Everything needed for a save is read and validated before the first file is written.

@@ -8,7 +8,7 @@ transaction-level years. Entities in `01-domain-model.md`; storage in `02-storag
 Past data is **annual sums by type + category**, stored as `HistoricalSummary` rows. It folds up
 to groups and feeds the same analysis as transaction data — only the time granularity differs
 (annual, no month). Grouping is scoped per year: each year folds via its own
-`data/<year>/groups.json` (`01-domain-model.md`).
+`data/<year>/categories.json` (`01-domain-model.md`).
 
 In the app, a legacy year is shown on the Transactions screen as its annual summary (`07`). There
 is no separate historical screen; cross-year comparison is done through the analysis views.
@@ -36,7 +36,7 @@ income,salary,EUR,110000
 
 On load: categories not covered by the year's grouping (`01-domain-model.md`) are surfaced as
 unmapped, not assigned to a default group; non-numeric cells are reported and skipped. A legacy
-year has its own `groups.json` and can be locked like any other (`02-storage.md`). Its group names
+year has its own `categories.json` and can be locked like any other (`02-storage.md`). Its group names
 belong to the global set, but its assignments change only through an explicit edit of that year.
 
 ## 3. Coexistence with transaction years

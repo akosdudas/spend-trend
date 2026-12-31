@@ -1,5 +1,6 @@
 pub mod analysis;
 pub mod bulk_edit;
+pub mod categories;
 pub mod groups;
 pub mod profile;
 pub mod rules;

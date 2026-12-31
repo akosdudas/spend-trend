@@ -2,8 +2,8 @@ type RuleTarget = { type: string; category?: string | null };
 
 export type RenameRuleChoice = 'update' | 'keep' | 'cancel';
 
-export function expenseRulesTargeting<T extends RuleTarget>(rules: T[], category: string): T[] {
-  return rules.filter(rule => rule.type === 'expense' && rule.category === category);
+export function rulesTargeting<T extends RuleTarget>(rules: T[], type: 'income' | 'expense', category: string): T[] {
+  return rules.filter(rule => rule.type === type && rule.category === category);
 }
 
 // `null` means cancellation: callers must not invoke the rename operation.

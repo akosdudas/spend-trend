@@ -1,6 +1,7 @@
 use crate::{
     domain::{
-        groups::{self, GroupMap},
+        categories::YearCategories,
+        groups::GroupMap,
         summary::HistoricalSummary,
         transaction::Transaction,
     },
@@ -60,8 +61,8 @@ pub fn summary_path(home: &Path, year: i32) -> PathBuf {
     year_dir(home, year).join("summary.csv")
 }
 
-pub fn groups_path(home: &Path, year: i32) -> PathBuf {
-    year_dir(home, year).join("groups.json")
+pub fn categories_path(home: &Path, year: i32) -> PathBuf {
+    year_dir(home, year).join("categories.json")
 }
 
 pub fn lock_path(home: &Path, year: i32) -> PathBuf {
@@ -222,19 +223,33 @@ pub fn load_summary(home: &Path, year: i32) -> Result<Vec<HistoricalSummary>, St
     })
 }
 
-pub fn load_groups(home: &Path, year: i32) -> Result<GroupMap, String> {
-    atomic::read(&groups_path(home, year), |bytes| {
-        let value = serde_json::from_slice(bytes).map_err(|error| error.to_string())?;
-        groups::to_flat(&value)
-    })
-    .map(Option::unwrap_or_default)
+pub fn load_categories(home: &Path, year: i32) -> Result<YearCategories, String> {
+    let categories = atomic::read(&categories_path(home, year), |bytes| {
+        let categories: YearCategories =
+            serde_json::from_slice(bytes).map_err(|error| error.to_string())?;
+        categories.validate()?;
+        Ok(categories)
+    })?
+    .unwrap_or_default();
+    Ok(categories)
 }
 
-pub fn save_groups(home: &Path, year: i32, map: &GroupMap) -> Result<(), String> {
-    let mut bytes =
-        serde_json::to_vec_pretty(&groups::to_disk(map)).map_err(|error| error.to_string())?;
+pub fn save_categories(home: &Path, year: i32, categories: &YearCategories) -> Result<(), String> {
+    categories.validate()?;
+    let mut bytes = serde_json::to_vec_pretty(categories).map_err(|error| error.to_string())?;
     bytes.push(b'\n');
-    atomic::write(&groups_path(home, year), &bytes)
+    atomic::write(&categories_path(home, year), &bytes)
+}
+
+pub fn load_groups(home: &Path, year: i32) -> Result<GroupMap, String> {
+    Ok(load_categories(home, year)?.expense_groups())
+}
+
+#[cfg(test)]
+pub fn save_groups(home: &Path, year: i32, map: &GroupMap) -> Result<(), String> {
+    let mut categories = load_categories(home, year)?;
+    categories.set_expense_groups(map);
+    save_categories(home, year, &categories)
 }
 
 #[cfg(test)]
@@ -343,7 +358,7 @@ mod tests {
     }
 
     #[test]
-    fn group_map_is_per_year_and_missing_means_empty() {
+    fn category_file_is_per_year_and_missing_means_empty() {
         let temp = tempfile::tempdir().unwrap();
         assert!(load_groups(temp.path(), 2025).unwrap().is_empty());
         let map = [("rent".to_string(), "Housing".to_string())]
@@ -352,7 +367,10 @@ mod tests {
         save_groups(temp.path(), 2025, &map).unwrap();
         assert_eq!(load_groups(temp.path(), 2025).unwrap(), map);
         assert!(load_groups(temp.path(), 2024).unwrap().is_empty());
-        let content = fs::read_to_string(temp.path().join("data/2025/groups.json")).unwrap();
-        assert_eq!(content, "{\n  \"Housing\": [\n    \"rent\"\n  ]\n}\n");
+        let content = fs::read_to_string(temp.path().join("data/2025/categories.json")).unwrap();
+        assert_eq!(
+            content,
+            "{\n  \"income\": {},\n  \"expense\": {\n    \"rent\": \"Housing\"\n  }\n}\n"
+        );
     }
 }

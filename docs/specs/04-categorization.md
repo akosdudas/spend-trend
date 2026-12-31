@@ -50,7 +50,7 @@ always allowed. There are no global category entities or validity dates. Rules a
 income/expense rules target category text plus the type they assign, so a rule can introduce its
 target in any imported year. Groups are an analytical fold-up (`01-domain-model.md`).
 
-Renaming an expense category in one year checks global rules assigning `type=expense` for targets
+Renaming a category in one year and type checks global rules assigning that same type for targets
 exactly matching the old category name. If any match, show them and offer to update all those targets
 to the new name or leave them unchanged; cancel leaves both the year and rules untouched. Explain
 that updated rules affect future imports into any year, not already committed rows. Rules assigning
@@ -70,8 +70,9 @@ modal that:
 
 - pre-fills `pattern` with the normalized description; the user trims it to the stable token
   (e.g. `k-market`); an **Assign type** dropdown selects the outcome the rule assigns: Income, Expense,
-  or Skip. This is not a matching filter. Income and Expense show a category dropdown limited to
-  known categories in that pool; Skip has no category;
+  or Skip. This is not a matching filter. Changing the assigned type clears the selected category.
+  Income and Expense show a category dropdown limited to known categories in that pool; Skip has no
+  category;
 - shows how many **staged** rows and selected-year committed rows the pattern would match, for
   awareness of over-broad patterns;
 - offers two explicit actions: **Apply to all staged** applies the selected outcome to staged rows

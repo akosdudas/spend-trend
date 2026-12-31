@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
-import type { AnalysisFilterOptions, AnalysisFilters, AnalysisRow, AppInfo, ApplyRuleResult, BankProfile, BulkConversionPreview, BulkEditOperation, CategoryRule, GroupAssignment, GroupCatalog, GroupView, HistoricalSummary, ImportPreview, RuleMatchCounts, RuleSet, SavedView, SplitPreview, Transaction, YearInfo } from './types';
+import type { AnalysisFilterOptions, AnalysisFilters, AnalysisRow, AppInfo, ApplyRuleResult, BankProfile, BulkConversionPreview, BulkEditOperation, CategoryRule, GroupAssignment, GroupCatalog, GroupView, HistoricalSummary, ImportPreview, RuleMatchCounts, RuleSet, SavedView, SplitPreview, Transaction, YearCategories, YearInfo } from './types';
 
 export const api = {
   info: () => invoke<AppInfo>('app_info'),
@@ -21,12 +21,15 @@ export const api = {
   groupView: (year: number) => invoke<GroupView>('load_group_editor', { year }),
   globalGroups: () => invoke<GroupCatalog>('load_global_groups'),
   saveGlobalGroups: (names: string[], expectedRevision: string) => invoke<GroupCatalog>('save_global_groups', { names, expectedRevision }),
-  assignGroups: (year: number, assignments: GroupAssignment[], expectedMap: Record<string, string>, catalogRevision: string) =>
-    invoke<GroupView>('assign_groups', { year, assignments, expectedMap, catalogRevision }),
-  removeCategory: (year: number, category: string, expectedMap: Record<string, string>) => invoke<GroupView>('remove_category', { year, category, expectedMap }),
-  copyPreviousCategories: (year: number, expectedMap: Record<string, string>) => invoke<GroupView>('copy_previous_categories', { year, expectedMap }),
-  renameCategory: (year: number, from: string, to: string, updateMatchingRules: boolean, baseRows: Transaction[], baseGroups: Record<string, string>, baseRules: CategoryRule[], baseRulesRevision: string) =>
-    invoke<RuleSet>('rename_category', { year, from, to, updateMatchingRules, baseRows, baseGroups, baseRules, baseRulesRevision }),
+  assignGroups: (year: number, assignments: GroupAssignment[], expectedCategories: YearCategories, catalogRevision: string) =>
+    invoke<GroupView>('assign_groups', { year, assignments, expectedCategories, catalogRevision }),
+  addCategory: (year: number, kind: 'income' | 'expense', category: string, expectedCategories: YearCategories) =>
+    invoke<GroupView>('add_category', { year, kind, category, expectedCategories }),
+  removeCategory: (year: number, kind: 'income' | 'expense', category: string, expectedCategories: YearCategories) =>
+    invoke<GroupView>('remove_category', { year, kind, category, expectedCategories }),
+  copyPreviousCategories: (year: number, expectedCategories: YearCategories) => invoke<GroupView>('copy_previous_categories', { year, expectedCategories }),
+  renameCategory: (year: number, kind: 'income' | 'expense', from: string, to: string, updateMatchingRules: boolean, baseRows: Transaction[], baseCategories: YearCategories, baseRules: CategoryRule[], baseRulesRevision: string) =>
+    invoke<RuleSet>('rename_category', { year, kind, from, to, updateMatchingRules, baseRows, baseCategories, baseRules, baseRulesRevision }),
   groupSuggestion: (year: number, category: string) => invoke<string | null>('group_suggestion', { year, category }),
   views: () => invoke<SavedView[]>('load_views'),
   saveViews: (views: SavedView[]) => invoke<void>('save_views', { views }),

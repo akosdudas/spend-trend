@@ -1,5 +1,4 @@
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub type GroupMap = BTreeMap<String, String>;
@@ -10,34 +9,6 @@ pub struct GroupAssignment {
     pub year: i32,
     pub category: String,
     pub group: String,
-}
-
-pub fn to_flat(value: &Value) -> Result<GroupMap, String> {
-    let object = value.as_object().ok_or("Groups must be a JSON object")?;
-    let mut flat = BTreeMap::new();
-    for (group, categories) in object {
-        for category in categories
-            .as_array()
-            .ok_or("Each group must contain an array of categories")?
-        {
-            flat.insert(
-                category
-                    .as_str()
-                    .ok_or("Category must be text")?
-                    .to_string(),
-                group.clone(),
-            );
-        }
-    }
-    Ok(flat)
-}
-
-pub fn to_disk(flat: &GroupMap) -> Value {
-    let mut groups: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
-    for (category, group) in flat {
-        groups.entry(group).or_default().push(category);
-    }
-    serde_json::to_value(groups).unwrap_or_else(|_| Value::Object(Map::new()))
 }
 
 pub fn assign(map: &mut GroupMap, assignments: &[GroupAssignment]) -> Result<(), String> {
@@ -65,6 +36,7 @@ pub fn missing(used: &[String], map: &GroupMap) -> Vec<String> {
 }
 
 // Renaming into an existing category merges into it: the target keeps its own group.
+#[cfg(test)]
 pub fn rename_category(map: &mut GroupMap, from: &str, to: &str) {
     if let Some(group) = map.remove(from) {
         map.entry(to.to_string()).or_insert(group);
@@ -73,8 +45,7 @@ pub fn rename_category(map: &mut GroupMap, from: &str, to: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::{assign, missing, rename_category, to_disk, to_flat, GroupAssignment, GroupMap};
-    use serde_json::json;
+    use super::{assign, missing, rename_category, GroupAssignment, GroupMap};
 
     fn map(entries: &[(&str, &str)]) -> GroupMap {
         entries
@@ -89,21 +60,6 @@ mod tests {
             category: category.into(),
             group: group.into(),
         }
-    }
-
-    #[test]
-    fn group_first_json_round_trips_to_category_lookup() {
-        let value = json!({"Housing": ["rent", "utilities"], "Food": ["groceries"]});
-        let flat = to_flat(&value).unwrap();
-        assert_eq!(flat.get("rent").map(String::as_str), Some("Housing"));
-        assert_eq!(to_disk(&flat), value);
-    }
-
-    #[test]
-    fn group_editor_rejects_non_object_and_non_text_categories() {
-        assert!(to_flat(&json!(["not", "an object"])).is_err());
-        assert!(to_flat(&json!({"Housing": ["rent", 3]})).is_err());
-        assert!(to_flat(&json!({"Housing": "rent"})).is_err());
     }
 
     #[test]

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { flexRender, getCoreRowModel, useReactTable, type ColumnDef } from '@tanstack/react-table';
 import type { Transaction } from '../../types';
+import { typeChangePatch, type CategoryPools } from './categoryOptions';
 import { Empty } from '../../components/common';
 import { EditableDropdown } from '../../components/EditableDropdown';
 import { normalizeTypedAmount } from './amountInput';
@@ -8,9 +9,9 @@ import { formatDate } from '../../dateFormat';
 
 type NoteEditor = { index: number; value: string };
 
-export function TransactionTable({ rows, categoryNames = [], onChange, onCommit, onDelete, onSplit, onMakeRule, allowSkip = false, readOnly = false, showYear = true, emptyMessage = 'No transactions to show.' }: {
+export function TransactionTable({ rows, categoryNames = { expense: [], income: [] }, onChange, onCommit, onDelete, onSplit, onMakeRule, allowSkip = false, readOnly = false, showYear = true, emptyMessage = 'No transactions to show.' }: {
   rows: Transaction[];
-  categoryNames?: string[];
+  categoryNames?: CategoryPools;
   onChange: (index: number, patch: Partial<Transaction>) => void;
   onCommit?: (index: number, patch?: Partial<Transaction>) => void;
   onDelete: (index: number) => void;
@@ -71,9 +72,11 @@ export function TransactionTable({ rows, categoryNames = [], onChange, onCommit,
     return <td key={cell.id} className={field === 'date' ? 'transaction-date-cell' : undefined}>{field === 'date'
       ? formatDate(value, showYear)
       : field === 'category'
-      ? <EditableDropdown ariaLabel="Category" value={value} options={categoryNames} disabled={readOnly} onChange={category => onChange(index, { category })} onCommit={category => onCommit?.(index, { category })} />
+      ? row.original.type === 'skip'
+        ? null
+        : <EditableDropdown ariaLabel="Category" value={value} options={categoryNames[row.original.type]} disabled={readOnly} onChange={category => onChange(index, { category })} onCommit={category => onCommit?.(index, { category })} />
       : field === 'type'
-      ? <select value={value} disabled={readOnly} onChange={event => onChange(index, { type: event.target.value as Transaction['type'] })} onBlur={() => onCommit?.(index)}><option value="expense">Expense</option><option value="income">Income</option>{allowSkip && <option value="skip">Skip</option>}</select>
+      ? <select value={value} disabled={readOnly} onChange={event => onChange(index, typeChangePatch(event.target.value as Transaction['type']))} onBlur={() => onCommit?.(index)}><option value="expense">Expense</option><option value="income">Income</option>{allowSkip && <option value="skip">Skip</option>}</select>
       : <input aria-label={String(cell.column.columnDef.header)} type="text" value={value} disabled={readOnly} onChange={event => onChange(index, { [field]: event.target.value })} onBlur={() => {
         const patch = field === 'amount' ? { amount: normalizeTypedAmount(value) } : undefined;
         if (patch) onChange(index, patch);

@@ -10,7 +10,7 @@ on-screen controls and the result redraws instantly; **Save as view** is a butto
 
 1. **Group-by** — one or more of: `type`, `category`, `group`, merchant (normalized description),
  month, year, currency. Two dimensions form a grid (e.g. group × month). `group` is derived
-   **per year** from that year's group map, using globally shared group names (`01`, `02`).
+   **per year** from that year's category catalog, using globally shared group names (`01`, `02`).
    Different year-local categories assigned to the same group contribute to the same group series;
    changing one year's assignment does not alter another year's totals.
    An unmapped expense category remains visible under its own category name until assigned; it is

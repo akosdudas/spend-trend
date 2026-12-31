@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { Transaction } from '../../types';
 import { normalizeTypedAmount } from './amountInput';
 import { LongDateInput } from '../../components/LongDateInput';
+import { typeChangePatch } from './categoryOptions';
 
 function blankTransaction(year: number): Transaction {
   const today = new Date().toISOString().slice(0, 10);
@@ -36,7 +37,7 @@ export function ManualEntryDialog({ year, categories, onCancel, onSave }: {
       <label>Date<LongDateInput autoFocus min={dateStart} max={dateEnd} value={transaction.date} onChange={date => update({ date })} /></label>
       <label>Amount<input inputMode="decimal" value={transaction.amount} onChange={event => update({ amount: event.target.value })} placeholder="e.g. -25,00 or -25.00" /></label>
       <label>Currency<input value={transaction.currency} onChange={event => update({ currency: event.target.value })} /></label>
-      <label>Type<select value={transaction.type} onChange={event => update({ type: event.target.value as 'income' | 'expense' })}><option value="expense">Expense</option><option value="income">Income</option></select></label>
+      <label>Type<select value={transaction.type} onChange={event => update(typeChangePatch(event.target.value as 'income' | 'expense'))}><option value="expense">Expense</option><option value="income">Income</option></select></label>
       <label>Description<input value={transaction.rawDescription} onChange={event => update({ rawDescription: event.target.value })} /></label>
       <label>Category<input list="manual-category-options" value={transaction.category} onChange={event => update({ category: event.target.value })} /></label>
       <label className="entry-notes">Notes<textarea value={transaction.notes} onChange={event => update({ notes: event.target.value })} rows={3} /></label>

@@ -7,14 +7,14 @@ BankProfile ──parses (import)──▶ Transaction ──has──▶ type +
                                      ▲                        │
                                      │ rule assigns outcome   │ folds up via
                                 CategoryRule                  ▼
-                                (normalized description) CategoryGroupMap ──▶ group
+                                 (normalized description) YearCategories ──▶ group
 
 HistoricalSummary ──▶ type + category (text)
 ```
 
 The model is deliberately small. Not modeled as entities:
 
-- **Categories** — plain free text on each transaction, in two pools by `type`. No lifecycle.
+- **Categories** — plain names in two per-year pools by `type`; they have no IDs or cross-year identity.
 - **Groups** — global free-text names for an analytical fold-up; the `category → group` assignment
   is per year and never stored on a transaction. No IDs or relational category entities.
 - **Vendors** — none. The same merchant written differently is just different rows; rules match
@@ -32,61 +32,59 @@ The model is deliberately small. Not modeled as entities:
   rule matches; a winning rule or manual edit can assign a different type.
 - **`category`** — one free-text value within that type's pool. Income and expense categories are
   separate namespaces (an income "salary" and an expense "groceries" never mix). A skip row has no
-  category.
+  category. Changing a row's type clears its category; the user then chooses or enters a category in
+  the new type's pool.
 
-Categories have **no entity and no versioning**: a category is the text on rows plus its group entry
-in the year's map (§2.2). A category is created by typing it into a transaction. The UI offers
-categories already in use as choices, and a new name is always allowed. A new expense category may be
-saved without a group; it then shows as missing a group on the Categories tab until one is set (§2.2).
-Locking a year requires every used category to have a group.
+Categories have no IDs or global catalog. Each year's `categories.json` is the editable catalog for
+that year (§2.2); categories are also created by typing them into transactions. The UI offers names
+from that type's pool and always allows a new name. A new expense category may be saved without a
+group; it then shows as missing one on the Categories tab. Income categories have no group. Locking a
+year requires every used expense category to have a group.
 
-**Rename** is an in-app operation scoped to one year (`07-ux.md`): it rewrites that year's rows and
-map entry together. Renaming into an existing name merges the two, retaining the target's group.
-Other years do not change. Global rules assigning `type=expense` and targeting the old name are shown,
-and the user may explicitly update their targets; otherwise rules stay unchanged
+**Rename** is an in-app operation scoped to one year and type (`07-ux.md`): it rewrites that year's
+rows and catalog entry together. Renaming into an existing name merges the two; an expense target's
+group is retained. Other years do not change. Global rules assigning the same type and targeting the
+old name are shown, and the user may explicitly update their targets; otherwise rules stay unchanged
 (`04-categorization.md`).
 
-### 2.2 Group — analytical fold-up (expense only)
+### 2.2 Category catalog and Group — analytical fold-up (expense only)
 
 Groups are higher-level **expense** buckets used only for analysis. Their names form a global set
-shared by all years, including groups not currently assigned to a category. Each year's separate
-**`CategoryGroupMap`** is stored **group-first** for easy hand-editing — each key is a global group
-name, its value the list of that year's expense categories that fold into it:
+shared by all years, including groups not currently assigned to a category. Each year stores a
+**`YearCategories`** object in `data/<year>/categories.json`. Category names are
+keys; income values are `null`, while expense values are their group name or `null` when unassigned:
 
 ```json
 {
-  "Housing": ["rent", "utilities"],
-  "Food": ["groceries", "dining"],
-  "Car": ["fuel", "insurance"]
+  "income": { "salary": null, "interest": null },
+  "expense": { "rent": "Housing", "groceries": "Food", "dining": null }
 }
 ```
 
 - These are the headline percentage buckets for spending. **Income is not grouped** — income is
   analyzed by category (and by its `type` total), which is a short list.
-- Applied on demand when a view groups by `group`; editing the map never mutates transactions.
+- Applied on demand when a view groups by `group`; editing assignments never mutates transactions.
 - A used expense category has at most one group. There is no default group or Rest: an unmapped
   category is surfaced as missing a group and must be assigned before locking the year.
-- The income/expense split for ratios comes from `type`, not from this map.
+- The income/expense split for ratios comes from `type`, not from these assignments.
 
-**Each year has its own map**, `data/<year>/groups.json`, because each year brings one-off
-categories and regrouping one year must not reshape the others. A shared group name connects years
-for analysis, but there is no global category catalog or shared category-to-group assignment.
+Category names and expense assignments remain local to that year.
 
-- **Stored content:** the year's map holds assigned categories the user has set up or used. Unmapped
-  used categories are found in that year's rows. Assigned categories are kept when unused, so a year
-  can be prepared before its transactions exist. A category leaves the map only when removed while
+- **Stored content:** both type pools include categories the user has set up or used, including unused
+  categories prepared ahead of transactions. A category leaves its pool only when removed while
   unused, or when renamed.
-- **Setting a group:** groups are set on the Categories tab (`07`) only; the transaction grid has no
-  group column. When a save or commit uses a category with no group, the app takes the group from the
+- **Setting a group:** expense groups are set on the Categories tab (`07`) only; the transaction grid
+  has no group column. When a save or commit uses a category with no group, the app takes the group from the
   nearest earlier year that maps the same name. If no earlier year does, the category is saved without
-  a group and the Categories tab shows it as missing one. Locking refuses until it has one.
+  a group and the Categories tab shows it as missing one. Locking refuses until every used expense
+  category has one.
 - **Changing an assignment:** any time in an unlocked year, on the Categories tab (`07-ux.md`).
   Changes affect only that year's analysis, never transactions or another year's assignments.
 - **Global groups:** add and remove group names in Settings (`07-ux.md`); a group referenced by any
-  year's map cannot be removed. To replace a name, add the new name and explicitly reassign categories
+  year's catalog cannot be removed. To replace a name, add the new name and explicitly reassign categories
   year by year, unlocking years as needed; then remove the old name when unused. No global operation
   silently changes a locked or past year.
-- Changing how a recurring category is grouped across years means editing each year's map.
+- Changing how a recurring category is grouped across years means editing each year's catalog.
 
 ### 2.3 Transaction
 

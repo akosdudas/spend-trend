@@ -1,10 +1,6 @@
 use crate::{
     application::grouping,
-    domain::{
-        groups::{self},
-        profile::CategoryRule,
-        transaction::Transaction,
-    },
+    domain::{profile::CategoryRule, transaction::Transaction},
     storage::years as year_storage,
 };
 use chrono::{Datelike, NaiveDate};
@@ -119,8 +115,17 @@ pub fn save_year(
         }
     }
     let used = grouping::expense_categories(&rows);
-    let groups = grouping::resolve(home, year, year_storage::load_groups(home, year)?, &used)?;
-    year_storage::save_groups(home, year, &groups)?;
+    let income_used = grouping::income_categories(&rows);
+    let mut categories = year_storage::load_categories(home, year)?;
+    for category in &used {
+        categories.expense.entry(category.clone()).or_insert(None);
+    }
+    for category in &income_used {
+        categories.income.entry(category.clone()).or_insert(None);
+    }
+    let groups = grouping::resolve(home, year, categories.expense_groups(), &used)?;
+    categories.set_expense_groups(&groups);
+    year_storage::save_categories(home, year, &categories)?;
     year_storage::save_transactions(home, year, &rows)
 }
 
@@ -160,17 +165,21 @@ pub fn unlock_year(home: &Path, year: i32) -> Result<(), String> {
 pub fn rename_category(
     home: &Path,
     year: i32,
+    kind: &str,
     from: &str,
     to: &str,
     update_matching_rules: bool,
     base_rows: &[Transaction],
-    base_groups: &groups::GroupMap,
+    base_categories: &crate::domain::categories::YearCategories,
     base_rules: &[CategoryRule],
     base_rules_revision: &str,
 ) -> Result<crate::application::config::RuleSet, String> {
     reject_legacy(home, year)?;
     if year_storage::is_locked(home, year) {
         return Err(format!("Year {year} is locked. Unlock it before editing."));
+    }
+    if kind != "income" && kind != "expense" {
+        return Err("Choose Income or Expense as the category type.".into());
     }
     let (from, to) = (from.trim(), to.trim());
     if to.is_empty() {
@@ -189,21 +198,29 @@ pub fn rename_category(
     let mut renamed = 0;
     for row in rows
         .iter_mut()
-        .filter(|row| row.kind == "expense" && row.category.trim() == from)
+        .filter(|row| row.kind == kind && row.category.trim() == from)
     {
         row.category = to.to_string();
         renamed += 1;
     }
-    let mut mapped = year_storage::load_groups(home, year)?;
-    if &mapped != base_groups {
-        return Err(format!("Year {year} group map changed on disk since it was loaded. Nothing was saved; reload and try again."));
+    let mut categories = year_storage::load_categories(home, year)?;
+    if &categories != base_categories {
+        return Err(format!("Year {year} categories changed on disk since they were loaded. Nothing was saved; reload and try again."));
     }
-    if renamed == 0 && !mapped.contains_key(from) {
+    let catalog = if kind == "income" {
+        &mut categories.income
+    } else {
+        &mut categories.expense
+    };
+    let old_value = catalog.remove(from);
+    if renamed == 0 && old_value.is_none() {
         return Err(format!("{from} is not used in {year}."));
     }
-    groups::rename_category(&mut mapped, from, to);
-    let used = grouping::expense_categories(&rows);
-    let mapped = grouping::resolve(home, year, mapped, &used)?;
+    if let Some(old_value) = old_value {
+        catalog.entry(to.to_string()).or_insert(old_value);
+    } else if renamed > 0 {
+        catalog.entry(to.to_string()).or_insert(None);
+    }
     let (mut rules, revision) = crate::storage::config::load_rules_snapshot(home, true)?;
     if rules != base_rules || revision != base_rules_revision {
         return Err("Categorization rules changed on disk since they were loaded. Nothing was saved; restart the app to load the current rules, then try again.".into());
@@ -213,7 +230,7 @@ pub fn rename_category(
     if update_matching_rules {
         for rule in rules
             .iter_mut()
-            .filter(|rule| rule.kind == "expense" && rule.category.as_deref() == Some(from))
+            .filter(|rule| rule.kind == kind && rule.category.as_deref() == Some(from))
         {
             rule.category = Some(to.to_string());
             updated_rules = true;
@@ -223,7 +240,7 @@ pub fn rename_category(
     if updated_rules {
         revision = crate::storage::config::save_rules_if_revision(home, &revision, &rules)?;
     }
-    year_storage::save_groups(home, year, &mapped)?;
+    year_storage::save_categories(home, year, &categories)?;
     year_storage::save_transactions(home, year, &rows)?;
     Ok(crate::application::config::RuleSet::new(rules, revision))
 }
@@ -313,16 +330,17 @@ mod tests {
         update_rules: bool,
     ) -> Result<crate::application::config::RuleSet, String> {
         let rows = year_storage::load_transactions(home, year)?;
-        let groups = year_storage::load_groups(home, year)?;
+        let categories = year_storage::load_categories(home, year)?;
         let (rules, revision) = config::load_rules_snapshot(home, true)?;
         super::rename_category(
             home,
             year,
+            "expense",
             from,
             to,
             update_rules,
             &rows,
-            &groups,
+            &categories,
             &rules,
             &revision,
         )
@@ -343,9 +361,9 @@ mod tests {
     }
 
     #[test]
-    fn a_bad_groups_file_fails_the_save_before_transactions_are_written() {
+    fn a_bad_categories_file_fails_the_save_before_transactions_are_written() {
         let temp = tempfile::tempdir().unwrap();
-        let path = year_storage::groups_path(temp.path(), 2025);
+        let path = year_storage::categories_path(temp.path(), 2025);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, "{ broken").unwrap();
         assert!(save_year(temp.path(), 2025, vec![transaction("2025-01-01", "-1")]).is_err());
@@ -414,7 +432,10 @@ mod tests {
         super::save_year(temp.path(), 2027, &[], vec![]).unwrap();
 
         assert_eq!(year_storage::list_years(temp.path()).unwrap(), vec![2027]);
-        assert_eq!(year_storage::state(temp.path(), 2027), year_storage::YearState::Open);
+        assert_eq!(
+            year_storage::state(temp.path(), 2027),
+            year_storage::YearState::Open
+        );
         assert!(load_year(temp.path(), 2027).unwrap().is_empty());
         assert_eq!(
             fs::read_to_string(year_storage::transactions_path(temp.path(), 2027)).unwrap(),
@@ -601,6 +622,70 @@ mod tests {
     }
 
     #[test]
+    fn income_category_rename_is_type_scoped_and_can_update_income_rules() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut salary = transaction("2025-01-01", "100");
+        salary.kind = "income".into();
+        salary.category = "Shared name".into();
+        let mut expense = transaction("2025-01-02", "-10");
+        expense.category = "Shared name".into();
+        save_year(temp.path(), 2025, vec![salary, expense]).unwrap();
+
+        let rules = vec![
+            CategoryRule {
+                pattern: "salary".into(),
+                kind: "income".into(),
+                category: Some("Shared name".into()),
+            },
+            CategoryRule {
+                pattern: "shop".into(),
+                kind: "expense".into(),
+                category: Some("Shared name".into()),
+            },
+        ];
+        config::save_rules(temp.path(), &rules).unwrap();
+        let base_rows = year_storage::load_transactions(temp.path(), 2025).unwrap();
+        let base_categories = year_storage::load_categories(temp.path(), 2025).unwrap();
+        let (base_rules, revision) = config::load_rules_snapshot(temp.path(), true).unwrap();
+
+        let updated = super::rename_category(
+            temp.path(),
+            2025,
+            "income",
+            "Shared name",
+            "Pay",
+            true,
+            &base_rows,
+            &base_categories,
+            &base_rules,
+            &revision,
+        )
+        .unwrap();
+
+        assert_eq!(updated.rules[0].category.as_deref(), Some("Pay"));
+        assert_eq!(updated.rules[1].category.as_deref(), Some("Shared name"));
+        let rows = year_storage::load_transactions(temp.path(), 2025).unwrap();
+        assert_eq!(
+            rows.iter()
+                .find(|row| row.kind == "income")
+                .unwrap()
+                .category,
+            "Pay"
+        );
+        assert_eq!(
+            rows.iter()
+                .find(|row| row.kind == "expense")
+                .unwrap()
+                .category,
+            "Shared name"
+        );
+        let categories = year_storage::load_categories(temp.path(), 2025).unwrap();
+        assert!(categories.income.contains_key("Pay"));
+        assert!(!categories.income.contains_key("Shared name"));
+        assert!(categories.expense.contains_key("Shared name"));
+    }
+
+    #[test]
     fn keeping_rules_during_rename_leaves_global_targets_unchanged() {
         let temp = tempfile::tempdir().unwrap();
         save_year(temp.path(), 2025, vec![transaction("2025-01-01", "-2")]).unwrap();
@@ -622,7 +707,7 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         save_year(temp.path(), 2025, vec![transaction("2025-01-01", "-2")]).unwrap();
         let base_rows = year_storage::load_transactions(temp.path(), 2025).unwrap();
-        let base_groups = year_storage::load_groups(temp.path(), 2025).unwrap();
+        let base_categories = year_storage::load_categories(temp.path(), 2025).unwrap();
         let base_rules = vec![CategoryRule {
             pattern: "market".into(),
             kind: "expense".into(),
@@ -640,11 +725,12 @@ mod tests {
         let error = super::rename_category(
             temp.path(),
             2025,
+            "expense",
             "food",
             "meals",
             true,
             &base_rows,
-            &base_groups,
+            &base_categories,
             &base_rules,
             &base_rules_revision,
         )
@@ -652,8 +738,8 @@ mod tests {
         assert!(error.contains("Categorization rules changed on disk"));
         assert_eq!(load_year(temp.path(), 2025).unwrap(), base_rows);
         assert_eq!(
-            year_storage::load_groups(temp.path(), 2025).unwrap(),
-            base_groups
+            year_storage::load_categories(temp.path(), 2025).unwrap(),
+            base_categories
         );
         assert_eq!(
             config::load_rules(temp.path(), true).unwrap(),

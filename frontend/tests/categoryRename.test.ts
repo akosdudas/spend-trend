@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { expenseRulesTargeting, updateRulesForRename } from '../src/features/transactions/categoryRename.ts';
+import { rulesTargeting, updateRulesForRename } from '../src/features/transactions/categoryRename.ts';
 
-test('rename prompt lists only expense rules with the exact old target', () => {
+test('rename prompt lists same-type rules with the exact old target', () => {
   const rules = [
     { pattern: 'market', type: 'expense', category: 'food' },
     { pattern: 'other market', type: 'expense', category: 'food' },
@@ -11,7 +11,8 @@ test('rename prompt lists only expense rules with the exact old target', () => {
     { pattern: 'transfer', type: 'skip', category: null },
   ];
 
-  assert.deepEqual(expenseRulesTargeting(rules, 'food'), rules.slice(0, 2));
+  assert.deepEqual(rulesTargeting(rules, 'expense', 'food'), rules.slice(0, 2));
+  assert.deepEqual(rulesTargeting(rules, 'income', 'food'), rules.slice(2, 3));
 });
 
 test('rename choices distinguish updating, keeping, and canceling rules', () => {

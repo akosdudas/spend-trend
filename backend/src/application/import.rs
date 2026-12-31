@@ -130,11 +130,20 @@ pub fn commit_rows(home: &Path, rows: Vec<Transaction>) -> Result<(), String> {
         let mut all = years::load_transactions(home, year)?;
         all.append(&mut new_rows);
         let used = grouping::expense_categories(&all);
-        let groups = grouping::resolve(home, year, years::load_groups(home, year)?, &used)?;
-        prepared.push((year, all, groups));
+        let income_used = grouping::income_categories(&all);
+        let mut categories = years::load_categories(home, year)?;
+        for category in &used {
+            categories.expense.entry(category.clone()).or_insert(None);
+        }
+        for category in &income_used {
+            categories.income.entry(category.clone()).or_insert(None);
+        }
+        let groups = grouping::resolve(home, year, categories.expense_groups(), &used)?;
+        categories.set_expense_groups(&groups);
+        prepared.push((year, all, categories));
     }
-    for (year, all, groups) in prepared {
-        years::save_groups(home, year, &groups)?;
+    for (year, all, categories) in prepared {
+        years::save_categories(home, year, &categories)?;
         years::save_transactions(home, year, &all)?;
     }
     Ok(())

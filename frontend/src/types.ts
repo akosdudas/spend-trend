@@ -16,7 +16,8 @@ export interface ImportDuplicateMatch { imported: Transaction; existing: Transac
 export interface ImportYear { year: number; state: 'missing' | 'open' | 'legacy'; locked: boolean; imported: number; possibleDuplicates: ImportDuplicateMatch[]; }
 export interface ImportPreview { rows: Transaction[]; errors: ParseError[]; years: ImportYear[]; }
 export interface AppInfo { dataHome: string | null; configured: boolean; pointerFile?: string | null; }
-export interface GroupView { mapped: Record<string, string>; used: string[]; globalGroups: string[]; catalogRevision: string; }
+export interface YearCategories { income: Record<string, null>; expense: Record<string, string | null>; }
+export interface GroupView { categories: YearCategories; mapped: Record<string, string>; used: string[]; incomeUsed: string[]; globalGroups: string[]; catalogRevision: string; }
 export interface GroupCatalog { names: string[]; revision: string; references: Record<string, number[]>; }
 export interface GroupAssignment { year: number; category: string; group: string; }
 export interface YearInfo { year: number; state: 'missing' | 'open' | 'legacy'; locked: boolean; }
