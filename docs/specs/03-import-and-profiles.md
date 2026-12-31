@@ -90,7 +90,8 @@ stored batch.
   selects that queue; switching to a year and back does not discard or commit staged edits.
  A file that fails to parse is reported on its own row; other files still stage.
 4. **Review inline** — edit `category`/`type`, touch up `amount`, add `notes`, delete a row,
- rewrite a foreign-currency row, split a row, or make a rule from a row (`04`).
+ rewrite a foreign-currency row, split a row, bulk-edit matching rows (`07-ux.md`), or make a rule
+ from a row (`04-categorization.md`).
  Filter to **needs-attention** (uncategorized) to handle the bulk via rules and focus on the
  few unknowns. No per-row "done" gate.
 5. **Commit** — non-skipped rows are appended to the correct year file(s) by date; skipped rows
@@ -109,9 +110,19 @@ per file before commit; unlock the year or change the date (`02`).
 
 ### 2.1 Foreign-currency rows
 
-A row in a different currency than wanted is **rewritten in review**: overwrite `amount` with the
-converted value and set `currency` to the target. No exchange rate is stored; the original
-`rawDescription` is kept.
+A row in a different currency than wanted is rewritten inline (overwrite `amount` and `currency`)
+or in bulk at a user-entered constant rate (`07-ux.md`). No exchange-rate catalog is stored; the
+original `rawDescription` is kept, and the schema stays unchanged (`01-domain-model.md`).
+
+Bulk currency conversion computes each selected row's converted amount in Rust with `rust_decimal`,
+preserving the row's sign and rounding to two fractional digits before saving (`0.00` if a tiny
+amount rounds to zero). The rate accepts `,` or `.` as the manual decimal separator (rejecting
+inputs using both, zero, or negative values; thousands separators are not supported) and supports
+either direction: `1 <source> = <rate> <target>` (multiply) or `1 <target> = <rate> <source>`
+(divide). Source and target currencies are trimmed, non-empty, and must differ; `type=skip` rows are
+excluded. When keeping provenance in notes is enabled (default), `Orig: <amount> <currency> (@ <rate>)`
+is written to `notes`, or appended with ` · ` when `notes` already has text (`<rate>` is the
+normalized decimal string).
 
 ### 2.2 Manual rows
 
@@ -136,9 +147,25 @@ standard rounding. Reject invalid, zero, or over-allocating amounts. Apply the o
 to both resulting rows. Amounts remain decimal strings in storage; do not add currency-specific
 precision rules.
 
-Inline amount edits and staged-row amount edits accept the same manual decimal separators as the
-Add manual and Split dialogs. This manual-entry normalization does not affect CSV parsing: imported
-amounts continue to use only the bank profile's configured `decimalSeparator`.
+Inline amount edits, staged-row amount edits, and bulk conversion rates accept the same manual
+decimal separators as the Add manual and Split dialogs. This manual-entry normalization does not
+affect CSV parsing: imported amounts continue to use only the bank profile's configured
+`decimalSeparator`.
+
+### 2.4 Bulk edit
+
+A **Bulk edit** dialog (`07-ux.md`) operates on either staged rows (in memory) or an unlocked
+transaction year (persisted as one atomic year save). Candidate rows are narrowed by the transaction
+filters (text search, inclusive date range, type, category, uncategorized) and previewed with
+per-row checkboxes, all checked by default, so individual exceptions can be unchecked before
+applying. Three batch operations share this preview flow:
+
+- **Assign category** — targets either the `expense` or `income` pool, restricts candidate rows to
+  that `type`, and sets a trimmed non-empty category (offering existing names in that pool and
+  allowing a new one; `notes` are unchanged).
+- **Convert currency** — filters non-`skip` candidate rows to a chosen source currency and rewrites
+  `amount`, `currency`, and optional `notes` provenance at a constant rate as defined above.
+- **Delete rows** — removes the checked rows from the staged queue or year file.
 
 ## 3. Amount & sign normalization
 

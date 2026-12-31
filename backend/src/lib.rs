@@ -12,6 +12,8 @@ pub fn run() {
         .manage(state)
         .invoke_handler(tauri::generate_handler![
             commands::app::app_info,
+            commands::bulk_edit::preview_bulk_conversion,
+            commands::bulk_edit::apply_bulk_edit,
             commands::years::list_years,
             commands::years::load_year,
             commands::years::save_year,

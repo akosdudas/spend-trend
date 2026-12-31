@@ -7,10 +7,13 @@ import { LegacySummary } from './LegacySummary';
 import { ManualEntryDialog } from './ManualEntryDialog';
 import { RuleDialog } from './RuleDialog';
 import { SplitDialog } from './SplitDialog';
+import { BulkEditDialog } from './BulkEditDialog';
 import { TransactionTable } from './TransactionTable';
 import { LongDateInput } from '../../components/LongDateInput';
 import { YearStrip } from './YearStrip';
 import { filterTransactionIndexes } from './transactionFilters';
+import type { BulkEditOperation } from '../../types';
+import { applyBulkEditInView, stagedBulkEditAvailability, yearBulkEditAvailability } from './bulkEditModel';
 
 type SubTab = 'transactions' | 'categories';
 type TransactionsView = 'year' | 'staged';
@@ -22,6 +25,7 @@ export function TransactionsScreen({ workspace }: {
     'setStaged' | 'setParseErrors' | 'suggestRulePattern' | 'chooseImportFiles' | 'previewImportPath' | 'suggestImportProfile' |
      'selectYear' | 'persistRows' | 'updateRow' | 'updateStagedRow' | 'stageImports' | 'addNextYear' |
      'commitStaged' | 'countRuleMatches' | 'applyRule' | 'splitRow' | 'previewSplitAmount' | 'lockYear' | 'unlockYear'
+     | 'previewBulkConversion' | 'applyBulkEdit'
   >;
 }) {
   const [subTab, setSubTab] = useState<SubTab>('transactions');
@@ -41,6 +45,7 @@ export function TransactionsScreen({ workspace }: {
   const [stagedCategoryFilter, setStagedCategoryFilter] = useState('all');
   const [splitIndex, setSplitIndex] = useState<number | null>(null);
   const [addingTransaction, setAddingTransaction] = useState(false);
+  const [bulkEditing, setBulkEditing] = useState(false);
   const [ruleDialog, setRuleDialog] = useState<{
     description: string;
     pattern: string;
@@ -120,6 +125,21 @@ export function TransactionsScreen({ workspace }: {
     .map(item => item.year)
     .filter(item => item < year)
     .reduce<number | null>((latest, item) => (latest === null || item > latest ? item : latest), null);
+  const stagedBulkButton = stagedBulkEditAvailability(staged.length, workspace.busy);
+  const yearBulkButton = yearBulkEditAvailability(workspace.legacy, workspace.locked, rows.length, workspace.busy);
+  const openBulkEdit = () => setBulkEditing(true);
+  const applyBulkEdit = async (indexes: number[], operation: BulkEditOperation): Promise<boolean> => {
+    return applyBulkEditInView(
+      showingStaged ? staged : rows,
+      indexes,
+      operation,
+      showingStaged,
+      workspace.applyBulkEdit,
+      workspace.persistRows,
+      workspace.setStaged,
+      workspace.setError,
+    );
+  };
 
   return <>
     <YearStrip
@@ -149,6 +169,7 @@ export function TransactionsScreen({ workspace }: {
             <div><h2>Staged rows</h2><p>{staged.length} rows waiting for review. Nothing is saved until you commit; skipped rows are discarded.</p></div>
             <div className="inline-actions">
               {hasStagedContent && <button className="button subtle" onClick={() => { workspace.setStaged([]); workspace.setParseErrors([]); }}>Discard staged</button>}
+              {stagedBulkButton.visible && <button className="button secondary" disabled={stagedBulkButton.disabled} onClick={openBulkEdit}>Bulk edit</button>}
               {staged.length > 0 && <button className="button primary" disabled={workspace.busy || blockedTargets.size > 0} onClick={() => void workspace.commitStaged()}>Commit {stagedTransactions} rows</button>}
             </div>
           </div>
@@ -200,10 +221,13 @@ export function TransactionsScreen({ workspace }: {
                     : `${rows.length.toLocaleString()} rows · ${workspace.locked ? 'locked, read-only' : 'changes save to the CSV file'}`}</p>
                 </div>
                 <div className="transaction-actions">
-                  {!workspace.legacy && !workspace.locked && <button className="button primary" onClick={() => setAddingTransaction(true)}>＋ Add manual</button>}
-                  {workspace.locked
+                  <div className="transaction-row-actions">
+                    {!workspace.legacy && !workspace.locked && <button className="button primary" onClick={() => setAddingTransaction(true)}>＋ Add manual</button>}
+                    {yearBulkButton.visible && <button className="button secondary" disabled={yearBulkButton.disabled} onClick={openBulkEdit}>Bulk edit</button>}
+                  </div>
+                  <div className="year-lock-action">{workspace.locked
                     ? <button className="button secondary" onClick={() => void workspace.unlockYear()}>Unlock year</button>
-                    : <button className="button secondary" onClick={() => void workspace.lockYear()}>Lock year</button>}
+                    : <button className="button secondary" onClick={() => void workspace.lockYear()}>Lock year</button>}</div>
                 </div>
               </div>
               {!workspace.legacy && <>
@@ -258,5 +282,17 @@ export function TransactionsScreen({ workspace }: {
       onSave={transaction => { void workspace.persistRows([...rows, transaction]).then(saved => { if (saved) setAddingTransaction(false); }); }}
     />}
     {ruleDialog && <RuleDialog description={ruleDialog.description} initialPattern={ruleDialog.pattern} initialType={ruleDialog.type} initialCategory={ruleDialog.category} categories={ruleCategories} matches={workspace.countRuleMatches} onCancel={() => setRuleDialog(null)} onApply={workspace.applyRule} />}
+    {bulkEditing && <BulkEditDialog
+      rows={showingStaged ? staged : rows}
+      year={showingStaged ? null : year}
+      initialFilters={showingStaged
+        ? { search: normalizedStagedSearch, fromDate: stagedFromDate, toDate: stagedToDate, type: stagedTypeFilter, category: stagedCategoryFilter, uncategorizedOnly: stagedAttentionOnly }
+        : { search: normalizedSearch, fromDate, toDate, type: typeFilter, category: categoryFilter, uncategorizedOnly: attentionOnly }}
+      categories={ruleCategories}
+      defaultTargetCurrency={workspace.profiles[0]?.defaultCurrency || rows[0]?.currency || 'EUR'}
+      previewConversion={workspace.previewBulkConversion}
+      onApply={applyBulkEdit}
+      onCancel={() => setBulkEditing(false)}
+    />}
   </>;
 }

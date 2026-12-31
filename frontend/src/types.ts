@@ -3,6 +3,11 @@ export type RowType = TransactionType | 'skip';
 export type RuleType = TransactionType | 'skip';
 export interface Transaction { date: string; amount: string; currency: string; type: RowType; rawDescription: string; category: string; notes: string; }
 export interface SplitPreview { splitAmount: string; remainingAmount: string; }
+export interface BulkConversionPreview { index: number; amount: string; currency: string; notes: string; }
+export type BulkEditOperation =
+  | { type: 'assignCategory'; targetType: 'expense' | 'income'; category: string }
+  | { type: 'convertCurrency'; sourceCurrency: string; targetCurrency: string; rate: string; direction: 'multiply' | 'divide'; keepOriginalInNotes: boolean }
+  | { type: 'delete' };
 export interface BankProfile { name: string; defaultCurrency: string; currencyColumn?: string | null; delimiter: string; dateColumn: string; dateFormat: string; amountColumn: string; decimalSeparator: ',' | '.'; descriptionColumns: string[]; }
 export interface CategoryRule { pattern: string; type: RuleType; category?: string | null; }
 export interface RuleSet { rules: CategoryRule[]; revision: string; }

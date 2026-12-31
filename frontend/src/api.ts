@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
-import type { AnalysisFilterOptions, AnalysisFilters, AnalysisRow, AppInfo, ApplyRuleResult, BankProfile, CategoryRule, GroupAssignment, GroupCatalog, GroupView, HistoricalSummary, ImportPreview, RuleMatchCounts, RuleSet, SavedView, SplitPreview, Transaction, YearInfo } from './types';
+import type { AnalysisFilterOptions, AnalysisFilters, AnalysisRow, AppInfo, ApplyRuleResult, BankProfile, BulkConversionPreview, BulkEditOperation, CategoryRule, GroupAssignment, GroupCatalog, GroupView, HistoricalSummary, ImportPreview, RuleMatchCounts, RuleSet, SavedView, SplitPreview, Transaction, YearInfo } from './types';
 
 export const api = {
   info: () => invoke<AppInfo>('app_info'),
@@ -46,6 +46,10 @@ export const api = {
     invoke<Transaction[]>('split_transaction', { year, baseRows, rows, rowIndex, splitAmount, splitCategory }),
   previewSplitAmount: (originalAmount: string, splitAmount: string) =>
     invoke<SplitPreview>('preview_split_amount', { originalAmount, splitAmount }),
+  previewBulkConversion: (rows: Transaction[], sourceCurrency: string, targetCurrency: string, rate: string, direction: 'multiply' | 'divide', keepOriginalInNotes: boolean) =>
+    invoke<BulkConversionPreview[]>('preview_bulk_conversion', { rows, sourceCurrency, targetCurrency, rate, direction, keepOriginalInNotes }),
+  applyBulkEdit: (rows: Transaction[], indexes: number[], operation: BulkEditOperation) =>
+    invoke<Transaction[]>('apply_bulk_edit', { rows, indexes, operation }),
 };
 
 export function errorText(error: unknown): string { return error instanceof Error ? error.message : String(error); }

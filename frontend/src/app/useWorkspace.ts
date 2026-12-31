@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, errorText } from '../api';
 import type {
   AnalysisFilterOptions, AnalysisFilters, AnalysisRow, AppInfo, BankProfile, CategoryRule, GroupCatalog, GroupView, ImportPreview,
-  ParseError, SavedView, Transaction, YearInfo,
+  BulkConversionPreview, BulkEditOperation, ParseError, SavedView, Transaction, YearInfo,
 } from '../types';
 
 export type ChartType = NonNullable<SavedView['chart']>;
@@ -325,6 +325,12 @@ export function useWorkspace() {
   const previewSplitAmount = useCallback((originalAmount: string, splitAmount: string) =>
     api.previewSplitAmount(originalAmount, splitAmount), []);
 
+  const previewBulkConversion = useCallback((conversionRows: Transaction[], sourceCurrency: string, targetCurrency: string, rate: string, direction: 'multiply' | 'divide', keepOriginalInNotes: boolean): Promise<BulkConversionPreview[]> =>
+    api.previewBulkConversion(conversionRows, sourceCurrency, targetCurrency, rate, direction, keepOriginalInNotes), []);
+
+  const applyBulkEdit = useCallback((sourceRows: Transaction[], indexes: number[], operation: BulkEditOperation): Promise<Transaction[]> =>
+    api.applyBulkEdit(sourceRows, indexes, operation), []);
+
   // Groups tab: edits here write straight to the year's map.
   const assignGroup = async (category: string, group: string) => {
     setError('');
@@ -524,7 +530,7 @@ export function useWorkspace() {
     setYear, setRows, setStaged, setParseErrors, setProfiles, setGroups,
     setViews, setGroupBy, setAnalysisFilters, setAnalysisFilterOptions, setChartType, setEditingViewIndex, setEditingDashboardView, setError, setNotice,
     refresh, runAnalysis, selectYear, persistRows, updateRow, updateStagedRow, previewImport, previewImportPath, suggestImportProfile, chooseImportFiles: api.chooseImportFiles, stageImports,
-    testBankProfile, saveProfiles, commitStaged, applyRule, countRuleMatches, suggestRulePattern, splitRow, previewSplitAmount,
+    testBankProfile, saveProfiles, commitStaged, applyRule, countRuleMatches, suggestRulePattern, splitRow, previewSplitAmount, previewBulkConversion, applyBulkEdit,
     assignGroup, removeCategory, copyPreviousCategories, renameCategory, deleteRule, saveGlobalGroups, saveView, saveDashboardView, lockYear, unlockYear, addNextYear,
   };
 }

@@ -1,5 +1,6 @@
 pub mod analysis;
 pub mod app;
+pub mod bulk_edit;
 pub mod config;
 pub mod import;
 pub mod years;

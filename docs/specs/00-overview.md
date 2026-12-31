@@ -38,8 +38,9 @@ month-over-month and year-over-year, including spending versus income over multi
 - No mobile or separate native toolkit UI beyond the local window.
 - **No currency conversion engine.** Data may span multiple currencies (e.g. after relocating).
  Currency is recorded per row and **never auto-converted or summed across currencies**;
- cross-currency comparison is via unitless ratios (`06-analysis.md`). A foreign-currency row is
- converted by manually rewriting its amount and currency.
+ cross-currency comparison is via unitless ratios (`06-analysis.md`). Foreign-currency rows are
+ converted explicitly — inline per row or in bulk at a user-entered constant rate — by rewriting
+ their amount and currency (`03-import-and-profiles.md`).
 - No forecasting/projection engine. The data model keeps multi-year net trends clean as
  groundwork, but projections are out of scope.
 

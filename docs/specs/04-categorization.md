@@ -72,8 +72,9 @@ The count uses the same type scope, normalization, and substring predicate as ap
 rule to staged rows. Skip rules count matches of either type. An empty normalized pattern matches no
 rows.
 
-Rules are never created silently. (Retroactively rewriting already-committed rows from a new rule
-is out of scope for v1; past rows are edited by hand.)
+Rules are never created silently. Saved rules do not retroactively re-run over committed rows;
+committed rows are updated inline or by search/date-scoped category assignment in **Bulk edit**
+(`07-ux.md`).
 
 The Rules screen is for reviewing and deleting saved rules, not editing or creating them
 (`07-ux.md`). To change a rule, delete it and make a replacement from a transaction or staged row.
@@ -86,5 +87,5 @@ category there before targeting it from this dialog.
 ## 6. When rules run
 
 Saved rules run **at import**, on staged rows only. The explicit make-a-rule action can also apply
-its selected rule to staged rows immediately, as described above. There is no bulk re-run over
-stored data.
+its selected rule to staged rows immediately, as described above. There is no bulk re-run of saved
+rules over stored data; mass changes to stored rows use **Bulk edit** (`07-ux.md`).

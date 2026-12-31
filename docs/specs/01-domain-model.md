@@ -171,8 +171,10 @@ period field; it aggregates by date like everything else. It comes primarily fro
   `decimalSeparator` is **reported and skipped** in review, never silently accepted
   (`03-import-and-profiles.md`). There is no allowed-currency list; the row's currency is whatever
   the column or default gives.
-- The app never auto-converts. A foreign-currency row is **rewritten in review** — overwrite its
-  `amount` with the converted value and set `currency` to the target. No exchange rate is stored.
+- The app never auto-converts. Foreign-currency rows are **rewritten explicitly** — inline or via
+  bulk conversion at a constant user-entered rate (`03-import-and-profiles.md`, `07-ux.md`) —
+  overwriting `amount` with the converted value, setting `currency` to the target, and optionally
+  appending the original amount, currency, and rate to `notes`. No exchange-rate catalog is stored.
 - Analysis never sums across currencies; cross-currency comparison uses unitless ratios
   (`06-analysis.md`). In practice each year is a single currency; a one-time mid-year move makes
   exactly that year contain two currencies, read as **two segments** — like two short years.
@@ -180,8 +182,9 @@ period field; it aggregates by date like everything else. It comes primarily fro
 ## 4. Skipping (no deduplication)
 
 - **No deduplication.** No stored id/hash, no duplicate detection. Re-importing the same file
-  produces duplicate rows; the remedy is to not do that, or delete a range and re-import.
+  produces duplicate rows; the remedy is to not do that, or bulk-delete a range (`07-ux.md`) and
+  re-import.
 - **Skipped rows are not stored.** Rows dropped in review (matched by a `type=skip` rule or
   removed by hand) are never written.
 - **Rules run at import.** Nothing records auto-vs-manual; after a row is saved its category is
-  just a value, edited by hand thereafter.
+  just a value, edited inline or in bulk thereafter (`07-ux.md`).
