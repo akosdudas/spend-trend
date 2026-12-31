@@ -12,12 +12,19 @@ use std::{collections::BTreeMap, collections::HashMap, path::Path};
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ImportDuplicateMatch {
+    pub imported: Transaction,
+    pub existing: Transaction,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ImportYear {
     pub year: i32,
     pub state: String,
     pub locked: bool,
     pub imported: usize,
-    pub overlapping: usize,
+    pub possible_duplicates: Vec<ImportDuplicateMatch>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -63,32 +70,39 @@ pub fn suggest_profile(home: &Path, bytes: &[u8]) -> Result<Option<String>, Stri
     Ok(profile::suggest_profile(&profiles, bytes))
 }
 
-// Overlap is a warning only: a row counts as overlapping when a stored row in the same year falls
-// within the date span this file covers in that year.
+// Exact matches are advisory only. Each imported row is counted once and paired with the first
+// matching stored row so the dialog can show examples without deduplicating anything.
 fn target_years(home: &Path, rows: &[Transaction]) -> Result<Vec<ImportYear>, String> {
-    let mut spans: BTreeMap<i32, (NaiveDate, NaiveDate, usize)> = BTreeMap::new();
+    let mut by_year: BTreeMap<i32, Vec<&Transaction>> = BTreeMap::new();
     for row in rows.iter().filter(|row| row.kind != "skip") {
         let date =
             NaiveDate::parse_from_str(&row.date, "%Y-%m-%d").map_err(|error| error.to_string())?;
-        let span = spans.entry(date.year()).or_insert((date, date, 0));
-        span.0 = span.0.min(date);
-        span.1 = span.1.max(date);
-        span.2 += 1;
+        by_year.entry(date.year()).or_default().push(row);
     }
-    spans
+    by_year
         .into_iter()
-        .map(|(year, (first, last, imported))| {
-            let (first, last) = (first.to_string(), last.to_string());
-            let overlapping = years::load_transactions(home, year)?
-                .iter()
-                .filter(|row| row.date >= first && row.date <= last)
-                .count();
+        .map(|(year, imported_rows)| {
+            let stored_rows = years::load_transactions(home, year)?;
+            let imported_count = imported_rows.len();
+            let possible_duplicates = imported_rows
+                .into_iter()
+                .filter_map(|imported| {
+                    stored_rows
+                        .iter()
+                        .find(|existing| imported.is_exact_import_match(existing))
+                        .cloned()
+                        .map(|existing| ImportDuplicateMatch {
+                            imported: (*imported).clone(),
+                            existing,
+                        })
+                })
+                .collect();
             Ok(ImportYear {
                 year,
                 state: years::state(home, year).as_str().to_string(),
                 locked: years::is_locked(home, year),
-                imported,
-                overlapping,
+                imported: imported_count,
+                possible_duplicates,
             })
         })
         .collect()
@@ -444,21 +458,25 @@ mod tests {
     }
 
     #[test]
-    fn target_years_report_overlap_and_legacy_or_locked_state() {
+    fn target_years_report_exact_duplicates_and_legacy_or_locked_state() {
         let temp = tempfile::tempdir().unwrap();
         let row = |date: &str, kind: &str| Transaction {
             date: date.into(),
             amount: "-1".into(),
             currency: "EUR".into(),
             kind: kind.into(),
-            raw_description: String::new(),
+            raw_description: "Market".into(),
             category: String::new(),
             notes: String::new(),
         };
         years::save_transactions(
             temp.path(),
             2025,
-            &[row("2025-01-05", "expense"), row("2025-03-20", "expense")],
+            &[
+                row("2025-01-05", "expense"),
+                row("2025-01-05", "expense"),
+                row("2025-03-20", "expense"),
+            ],
         )
         .unwrap();
         years::lock(temp.path(), 2025).unwrap();
@@ -472,7 +490,8 @@ mod tests {
         let rows = vec![
             row("2025-01-01", "expense"),
             row("2025-01-10", "expense"),
-            row("2025-02-01", "skip"),
+            row("2025-01-05", "expense"),
+            row("2025-01-05", "skip"),
             row("2024-06-01", "expense"),
             row("2027-01-01", "income"),
         ];
@@ -483,16 +502,30 @@ mod tests {
                 item.state.clone(),
                 item.locked,
                 item.imported,
-                item.overlapping,
+                item.possible_duplicates.len(),
             )
         };
         assert_eq!(
             found.iter().map(summary).collect::<Vec<_>>(),
             vec![
                 (2024, "legacy".to_string(), false, 1, 0),
-                (2025, "open".to_string(), true, 2, 1),
+                (2025, "open".to_string(), true, 3, 1),
                 (2027, "missing".to_string(), false, 1, 0),
             ]
+        );
+        assert_eq!(found[1].possible_duplicates[0].imported.date, "2025-01-05");
+        assert_eq!(found[1].possible_duplicates[0].existing.date, "2025-01-05");
+
+        let json = serde_json::to_value(&found[1]).unwrap();
+        assert!(json.get("possibleDuplicates").is_some());
+        assert!(json.get("possible_duplicates").is_none());
+        assert_eq!(
+            json["possibleDuplicates"][0]["imported"]["rawDescription"],
+            "Market"
+        );
+        assert_eq!(
+            json["possibleDuplicates"][0]["existing"]["date"],
+            "2025-01-05"
         );
     }
 

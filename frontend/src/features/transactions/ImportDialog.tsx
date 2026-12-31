@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import type { BankProfile, ImportPreview } from '../../types';
+import type { BankProfile, ImportDuplicateMatch, ImportPreview, Transaction } from '../../types';
 
 type Status = 'detecting' | 'choose' | 'parsing' | 'ready' | 'failed';
 
@@ -138,7 +138,28 @@ function FilePreview({ preview }: { preview: ImportPreview }) {
       <span className="year-chip">{target.year}: {target.imported} rows</span>
       {target.state === 'legacy' && <div className="warning">{target.year} is a legacy summary year and cannot take transactions. Committing is refused.</div>}
       {target.locked && <div className="warning">{target.year} is locked. Unlock it before committing.</div>}
-      {target.overlapping > 0 && <div className="warning">{target.overlapping} stored rows in {target.year} fall within these dates. This file may already be imported.</div>}
+      {target.possibleDuplicates.length > 0 && <DuplicateWarning year={target.year} matches={target.possibleDuplicates} />}
     </div>)}
   </div>;
+}
+
+function DuplicateWarning({ year, matches }: { year: number; matches: ImportDuplicateMatch[] }) {
+  const examples = matches.slice(0, 5);
+  return <div className="warning duplicate-warning">
+    <strong>{matches.length} possible duplicate{matches.length === 1 ? '' : 's'} in {year}.</strong>
+    Exact matches on date, amount, currency, and description. Nothing will be removed automatically.
+    <details>
+      <summary>Show {examples.length === matches.length ? 'matches' : `first ${examples.length} matches`}</summary>
+      <ul className="duplicate-match-list">
+        {examples.map((match, index) => <li key={`${match.imported.date}-${match.imported.amount}-${match.imported.rawDescription}-${index}`}>
+          <div><span>Imported</span>{transactionText(match.imported)}</div>
+          <div><span>Existing</span>{transactionText(match.existing)}</div>
+        </li>)}
+      </ul>
+    </details>
+  </div>;
+}
+
+function transactionText(row: Transaction) {
+  return `${row.date} · ${row.amount} ${row.currency} · ${row.rawDescription || '(blank description)'}`;
 }

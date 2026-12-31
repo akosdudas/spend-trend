@@ -105,9 +105,13 @@ stored batch.
  as missing one on the Categories tab (`01`). Committing with some rows still **uncategorized** is
  allowed — they persist with a blank category and stay in the needs-attention filter to resolve later.
 
-**Duplicates.** Before staging, the dialog compares each file's dates with rows already in its
-target year(s) and shows a **warning** when they overlap (e.g. a file imported twice). The warning
-never blocks staging or commit; nothing is deduplicated (`01`).
+**Possible duplicates.** Before staging, the dialog compares each non-skipped imported row with
+stored rows in the same target year. Exact equality of `date`, signed `amount`, `currency`, and
+`rawDescription` is reported as a **possible duplicate**; `type`, `category`, and `notes` are
+ignored because they may have been edited. Each imported row is counted at most once, and the
+dialog offers expandable examples pairing it with a matching stored row. Date overlap alone does
+not warn. The warning never blocks staging or commit; nothing is deduplicated
+(`01-domain-model.md`). Exact matches can still be legitimate transactions from different accounts.
 
 Until commit, staged rows are in memory only. A commit is refused as a whole when any target year
 is **locked** or a **legacy** year (no transactions can be added to it). The dialog flags these

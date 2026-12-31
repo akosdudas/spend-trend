@@ -191,11 +191,12 @@ period field; it aggregates by date like everything else. It comes primarily fro
   (`06-analysis.md`). In practice each year is a single currency; a one-time mid-year move makes
   exactly that year contain two currencies, read as **two segments** — like two short years.
 
-## 4. Skipping (no deduplication)
+## 4. Skipping (no automatic deduplication)
 
-- **No deduplication.** No stored id/hash, no duplicate detection. Re-importing the same file
-  produces duplicate rows; the remedy is to not do that, or bulk-delete a range (`07-ux.md`) and
-  re-import.
+- **No automatic deduplication.** No stored id/hash. The import preview reports exact matches on
+  date, signed amount, currency, and raw description as possible duplicates, but never removes or
+  blocks rows (`03-import-and-profiles.md`). Committing a re-imported file still produces duplicate
+  rows; the remedy is to not do that, or bulk-delete a range (`07-ux.md`) and re-import.
 - **Skipped rows are not stored.** Rows dropped in review (matched by a `type=skip` rule or
   removed by hand) are never written.
 - **Rules run at import.** Nothing records auto-vs-manual; after a row is saved its type and category
