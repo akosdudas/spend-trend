@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Transaction } from '../src/types.ts';
 import { filterTransactionIndexes } from '../src/features/transactions/transactionFilters.ts';
+import { removeFilterReviewIndexes, transactionFilterReview } from '../src/features/transactions/useStickyTransactionFilters.ts';
 
 const rows: Transaction[] = [
   { date: '2024-12-31', amount: '-12.50', currency: 'USD', type: 'expense', rawDescription: 'Market', category: 'Food', notes: 'weekly shop' },
@@ -36,4 +37,13 @@ test('filters staged-style rows across years and combines filters', () => {
 test('uncategorized filter excludes skipped rows and clear state returns all rows', () => {
   assert.deepEqual(filterTransactionIndexes(rows, { ...noFilters, uncategorizedOnly: true }), [2]);
   assert.deepEqual(filterTransactionIndexes(rows, noFilters), [0, 1, 2, 3]);
+});
+
+test('filtered review keeps original matches visible after edits', () => {
+  const edited = rows.map((row, index) => index === 2 ? { ...row, category: 'Food' } : row);
+  assert.deepEqual(transactionFilterReview(edited, { ...noFilters, uncategorizedOnly: true }, [2]), { indexes: [2] });
+});
+
+test('filter review membership removes deleted rows and shifts following indexes', () => {
+  assert.deepEqual(removeFilterReviewIndexes([1, 3, 5], [1, 4]), [2, 3]);
 });

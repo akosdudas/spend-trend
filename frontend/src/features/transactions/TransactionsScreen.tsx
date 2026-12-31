@@ -11,10 +11,10 @@ import { BulkEditDialog } from './BulkEditDialog';
 import { TransactionTable } from './TransactionTable';
 import { LongDateInput } from '../../components/LongDateInput';
 import { YearStrip } from './YearStrip';
-import { filterTransactionIndexes } from './transactionFilters';
 import type { BulkEditOperation } from '../../types';
 import { applyBulkEditInView, stagedBulkEditAvailability, yearBulkEditAvailability } from './bulkEditModel';
 import { sortAlphabetically } from '../../utils/sortAlphabetically';
+import { useStickyTransactionFilters } from './useStickyTransactionFilters';
 
 type SubTab = 'transactions' | 'categories';
 type TransactionsView = 'year' | 'staged';
@@ -31,6 +31,8 @@ export function TransactionsScreen({ workspace }: {
 }) {
   const [subTab, setSubTab] = useState<SubTab>('transactions');
   const [view, setView] = useState<TransactionsView>('year');
+  const [yearFilterEpoch, setYearFilterEpoch] = useState(0);
+  const [stagedFilterEpoch, setStagedFilterEpoch] = useState(0);
   const [importing, setImporting] = useState(false);
   const [attentionOnly, setAttentionOnly] = useState(false);
   const [transactionSearch, setTransactionSearch] = useState('');
@@ -91,26 +93,30 @@ export function TransactionsScreen({ workspace }: {
   };
 
   const normalizedSearch = transactionSearch.trim().toLocaleLowerCase();
-  const visibleIndexes = filterTransactionIndexes(rows, {
+  const transactionFilters = {
     search: normalizedSearch,
     fromDate,
     toDate,
     type: typeFilter,
     category: categoryFilter,
     uncategorizedOnly: attentionOnly,
-  });
+  };
+  const transactionReview = useStickyTransactionFilters(rows, transactionFilters, `${year}:${yearFilterEpoch}`);
+  const visibleIndexes = transactionReview.indexes;
   const visibleRows = visibleIndexes.map(index => rows[index]);
   const originalIndex = (visibleIndex: number) => visibleIndexes[visibleIndex];
   const hasActiveFilters = !!normalizedSearch || !!fromDate || !!toDate || typeFilter !== 'all' || categoryFilter !== 'all' || attentionOnly;
   const normalizedStagedSearch = stagedSearch.trim().toLocaleLowerCase();
-  const stagedIndexes = filterTransactionIndexes(staged, {
+  const stagedFilters = {
     search: normalizedStagedSearch,
     fromDate: stagedFromDate,
     toDate: stagedToDate,
     type: stagedTypeFilter,
     category: stagedCategoryFilter,
     uncategorizedOnly: stagedAttentionOnly,
-  });
+  };
+  const stagedReview = useStickyTransactionFilters(staged, stagedFilters, `staged:${stagedFilterEpoch}`);
+  const stagedIndexes = stagedReview.indexes;
   const hasActiveStagedFilters = !!normalizedStagedSearch || !!stagedFromDate || !!stagedToDate || stagedTypeFilter !== 'all' || stagedCategoryFilter !== 'all' || stagedAttentionOnly;
   const stagedTransactions = staged.filter(row => row.type !== 'skip').length;
   const hasYears = workspace.years.length > 0;
@@ -132,7 +138,7 @@ export function TransactionsScreen({ workspace }: {
   const yearBulkButton = yearBulkEditAvailability(workspace.legacy, workspace.locked, rows.length, workspace.busy);
   const openBulkEdit = () => setBulkEditing(true);
   const applyBulkEdit = async (indexes: number[], operation: BulkEditOperation): Promise<boolean> => {
-    return applyBulkEditInView(
+    const saved = await applyBulkEditInView(
       showingStaged ? staged : rows,
       indexes,
       operation,
@@ -142,6 +148,10 @@ export function TransactionsScreen({ workspace }: {
       workspace.setStaged,
       workspace.setError,
     );
+    if (saved && operation.type === 'delete') {
+      (showingStaged ? stagedReview : transactionReview).removeIndexes(indexes);
+    }
+    return saved;
   };
 
   return <>
@@ -154,7 +164,7 @@ export function TransactionsScreen({ workspace }: {
       onSelect={selected => {
         if (view === 'staged') setSubTab('transactions');
         setView('year');
-        void workspace.selectYear(selected);
+        void workspace.selectYear(selected).then(() => setYearFilterEpoch(epoch => epoch + 1));
       }}
       onSelectStaged={() => setView('staged')}
       onImport={() => setImporting(true)}
@@ -171,7 +181,7 @@ export function TransactionsScreen({ workspace }: {
           <div className="panel-title">
             <div><h2>Staged rows</h2><p>{staged.length} rows waiting for review. Nothing is saved until you commit; skipped rows are discarded.</p></div>
             <div className="inline-actions">
-              {hasStagedContent && <button className="button subtle" onClick={() => { workspace.setStaged([]); workspace.setParseErrors([]); }}>Discard staged</button>}
+              {hasStagedContent && <button className="button subtle" onClick={() => { workspace.setStaged([]); workspace.setParseErrors([]); setStagedFilterEpoch(epoch => epoch + 1); }}>Discard staged</button>}
               {stagedBulkButton.visible && <button className="button secondary" disabled={stagedBulkButton.disabled} onClick={openBulkEdit}>Bulk edit</button>}
               {staged.length > 0 && <button className="button primary" disabled={workspace.busy || blockedTargets.size > 0} onClick={() => void workspace.commitStaged()}>Commit {stagedTransactions} rows</button>}
             </div>
@@ -194,7 +204,11 @@ export function TransactionsScreen({ workspace }: {
                 emptyMessage={hasActiveStagedFilters ? 'No staged rows match these filters.' : undefined}
                 categoryNames={stagedCategoryNames}
                 onChange={(index, patch) => workspace.updateStagedRow(stagedIndexes[index], patch)}
-                onDelete={index => workspace.setStaged(staged.filter((_, rowIndex) => rowIndex !== stagedIndexes[index]))}
+                onDelete={index => {
+                  const original = stagedIndexes[index];
+                  stagedReview.removeIndexes([original]);
+                  workspace.setStaged(staged.filter((_, rowIndex) => rowIndex !== original));
+                }}
                 onMakeRule={index => void makeRule(staged[stagedIndexes[index]])}
               />
             </>
@@ -254,7 +268,12 @@ export function TransactionsScreen({ workspace }: {
                   onCommit={(index, patch) => void workspace.persistRows(patch
                     ? rows.map((row, rowIndex) => rowIndex === originalIndex(index) ? { ...row, ...patch } : row)
                     : rows)}
-                  onDelete={index => void workspace.persistRows(rows.filter((_, rowIndex) => rowIndex !== originalIndex(index)))}
+                  onDelete={index => {
+                    const original = originalIndex(index);
+                    void workspace.persistRows(rows.filter((_, rowIndex) => rowIndex !== original)).then(saved => {
+                      if (saved) transactionReview.removeIndexes([original]);
+                    });
+                  }}
                   onSplit={index => setSplitIndex(originalIndex(index))}
                   onMakeRule={index => void makeRule(rows[originalIndex(index)])}
                 />
@@ -268,7 +287,7 @@ export function TransactionsScreen({ workspace }: {
       chooseFiles={workspace.chooseImportFiles}
       previewPath={workspace.previewImportPath}
       suggestProfile={workspace.suggestImportProfile}
-      onStage={files => { workspace.stageImports(files); setView('staged'); setImporting(false); }}
+      onStage={files => { workspace.stageImports(files); if (!staged.length) setStagedFilterEpoch(epoch => epoch + 1); setView('staged'); setImporting(false); }}
       onCancel={() => setImporting(false)}
     />}
     {splitIndex !== null && <SplitDialog
@@ -276,7 +295,7 @@ export function TransactionsScreen({ workspace }: {
       categories={ruleCategories[rows[splitIndex].type as 'income' | 'expense']}
       previewAmount={workspace.previewSplitAmount}
       onCancel={() => setSplitIndex(null)}
-      onSave={(amount, category) => { void workspace.splitRow(splitIndex, amount, category).then(saved => { if (saved) setSplitIndex(null); }); }}
+      onSave={(amount, category) => { void workspace.splitRow(splitIndex, amount, category).then(saved => { if (saved) { transactionReview.insertAfter(splitIndex); setSplitIndex(null); } }); }}
     />}
     {addingTransaction && <ManualEntryDialog
       year={year}
