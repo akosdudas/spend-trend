@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { SplitPreview, Transaction } from '../../types';
+import { formatDate } from '../../dateFormat';
 
 export function SplitDialog({ transaction, categories, previewAmount, onCancel, onSave }: {
   transaction: Transaction;
@@ -37,8 +38,8 @@ export function SplitDialog({ transaction, categories, previewAmount, onCancel, 
     <label>Split-off category<input list="split-category-options" value={category} onChange={event => setCategory(event.target.value)} /></label>
     <datalist id="split-category-options">{categories.map(name => <option key={name} value={name} />)}</datalist>
     <div className="split-preview" aria-live="polite">
-      <article><small>Remains in {transaction.category || 'uncategorized'}</small><strong>{preview?.remainingAmount ?? '—'} {transaction.currency}</strong><span>{transaction.date} · {transaction.rawDescription || 'Manual transaction'}</span></article>
-      <article><small>Moves to {category.trim() || 'new category'}</small><strong>{preview?.splitAmount ?? '—'} {transaction.currency}</strong><span>{transaction.date} · {transaction.rawDescription || 'Manual transaction'}</span></article>
+      <article><small>Remains in {transaction.category || 'uncategorized'}</small><strong>{preview?.remainingAmount ?? '—'} {transaction.currency}</strong><span>{formatDate(transaction.date, false)} · {transaction.rawDescription || 'Manual transaction'}</span></article>
+      <article><small>Moves to {category.trim() || 'new category'}</small><strong>{preview?.splitAmount ?? '—'} {transaction.currency}</strong><span>{formatDate(transaction.date, false)} · {transaction.rawDescription || 'Manual transaction'}</span></article>
     </div>
     {previewError && <p className="field-error" role="alert">{previewError}</p>}
     <div className="form-footer"><button className="button secondary" onClick={onCancel}>Cancel</button><button className="button primary" disabled={!canSave} onClick={() => onSave(amount, category)}>Replace with two rows</button></div>

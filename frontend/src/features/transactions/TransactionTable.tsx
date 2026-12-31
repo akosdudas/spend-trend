@@ -3,10 +3,11 @@ import { flexRender, getCoreRowModel, useReactTable, type ColumnDef } from '@tan
 import type { Transaction } from '../../types';
 import { Empty } from '../../components/common';
 import { normalizeTypedAmount } from './amountInput';
+import { formatDate } from '../../dateFormat';
 
 type NoteEditor = { index: number; value: string };
 
-export function TransactionTable({ rows, categoryNames = [], onChange, onCommit, onDelete, onSplit, onMakeRule, allowSkip = false, readOnly = false, emptyMessage = 'No transactions to show.' }: {
+export function TransactionTable({ rows, categoryNames = [], onChange, onCommit, onDelete, onSplit, onMakeRule, allowSkip = false, readOnly = false, showYear = true, emptyMessage = 'No transactions to show.' }: {
   rows: Transaction[];
   categoryNames?: string[];
   onChange: (index: number, patch: Partial<Transaction>) => void;
@@ -16,19 +17,20 @@ export function TransactionTable({ rows, categoryNames = [], onChange, onCommit,
   onMakeRule?: (index: number) => void;
   allowSkip?: boolean;
   readOnly?: boolean;
+  showYear?: boolean;
   emptyMessage?: string;
 }) {
   const [noteEditor, setNoteEditor] = useState<NoteEditor | null>(null);
   const notePopoverRef = useRef<HTMLDivElement>(null);
   const columns = useMemo<ColumnDef<Transaction>[]>(() => [
-    { accessorKey: 'date', header: 'Date', size: 120 },
+    { accessorKey: 'date', header: 'Date', size: showYear ? 140 : 120 },
     { accessorKey: 'rawDescription', header: 'Description', size: 420 },
     { accessorKey: 'amount', header: 'Amount', size: 90 },
     { accessorKey: 'currency', header: 'CUR.', size: 66 },
     { accessorKey: 'type', header: 'Type', size: 100 },
     { accessorKey: 'category', header: 'Category', size: 150 },
     { accessorKey: 'notes', header: 'Notes', size: 42 },
-  ], []);
+  ], [showYear]);
   const table = useReactTable({ data: rows, columns, getCoreRowModel: getCoreRowModel() });
   const openNote = (index: number) => {
     setNoteEditor({ index, value: rows[index].notes });
@@ -72,14 +74,16 @@ export function TransactionTable({ rows, categoryNames = [], onChange, onCommit,
       </button> : !readOnly && <button className="note-add-button" aria-label="Add note" title="Add note" onClick={() => openNote(index)}>+</button>}
       {renderNoteEditor(index)}
     </td>;
-    return <td key={cell.id}>{field === 'category'
+    return <td key={cell.id} className={field === 'date' ? 'transaction-date-cell' : undefined}>{field === 'date'
+      ? formatDate(value, showYear)
+      : field === 'category'
       ? <select className="category-select" aria-label="Category" value={value} disabled={readOnly} onChange={event => onChange(index, { category: event.target.value })} onBlur={() => onCommit?.(index)}>
         <option value=""></option>
         {categoryNames.map(name => <option key={name} value={name}>{name}</option>)}
       </select>
       : field === 'type'
       ? <select value={value} disabled={readOnly} onChange={event => onChange(index, { type: event.target.value as Transaction['type'] })} onBlur={() => onCommit?.(index)}><option value="expense">Expense</option><option value="income">Income</option>{allowSkip && <option value="skip">Skip</option>}</select>
-      : <input aria-label={String(cell.column.columnDef.header)} type={field === 'date' ? 'date' : 'text'} value={value} disabled={readOnly || field === 'date'} onChange={event => onChange(index, { [field]: event.target.value })} onBlur={() => {
+      : <input aria-label={String(cell.column.columnDef.header)} type="text" value={value} disabled={readOnly} onChange={event => onChange(index, { [field]: event.target.value })} onBlur={() => {
         const patch = field === 'amount' ? { amount: normalizeTypedAmount(value) } : undefined;
         if (patch) onChange(index, patch);
         onCommit?.(index, patch);

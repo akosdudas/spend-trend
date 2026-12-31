@@ -83,7 +83,7 @@ function ProfileDialog({ profile, isNew, onCancel, onSave, onTest }: {
           <label>Default currency<input value={draft.defaultCurrency} onChange={event => change({ defaultCurrency: event.target.value })} placeholder="EUR" /><small>ISO currency code used when the CSV has no currency column.</small></label>
           <label><span className="profile-field-title">Currency column <span className="optional-label">Optional</span></span><input value={draft.currencyColumn ?? ''} onChange={event => change({ currencyColumn: event.target.value || null })} placeholder="Leave blank to use default" /><small>Exact header name for rows that include their own currency.</small></label>
           <label>Date column<input value={draft.dateColumn} onChange={event => change({ dateColumn: event.target.value })} placeholder="Date" /><small>Exact CSV header for the transaction date.</small></label>
-          <label>Date format<input value={draft.dateFormat} onChange={event => change({ dateFormat: event.target.value })} placeholder="%Y-%m-%d" /><small>How that date is written, e.g. %Y-%m-%d, %d.%m.%Y, or %m/%d/%Y.</small></label>
+          <label>CSV date format<input value={draft.dateFormat} onChange={event => change({ dateFormat: event.target.value })} placeholder="%Y-%m-%d" /><small>How dates are written in this CSV (e.g. %Y-%m-%d, %d.%m.%Y, or %m/%d/%Y). Parsed date previews include the year and use the operating-system month name.</small></label>
         </div>
       </div>
 

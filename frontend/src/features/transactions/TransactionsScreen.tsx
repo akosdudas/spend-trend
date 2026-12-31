@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { CategoryRule, Transaction } from '../../types';
 import type { Workspace } from '../../app/useWorkspace';
 import { CategoriesPanel } from './CategoriesPanel';
@@ -8,6 +8,7 @@ import { ManualEntryDialog } from './ManualEntryDialog';
 import { RuleDialog } from './RuleDialog';
 import { SplitDialog } from './SplitDialog';
 import { TransactionTable } from './TransactionTable';
+import { LongDateInput } from '../../components/LongDateInput';
 import { YearStrip } from './YearStrip';
 
 type SubTab = 'transactions' | 'categories';
@@ -41,6 +42,10 @@ export function TransactionsScreen({ workspace }: {
     category: string;
   } | null>(null);
   const { rows, staged, year } = workspace;
+  useEffect(() => {
+    setFromDate('');
+    setToDate('');
+  }, [year]);
   const categoryNames = [...new Set([...Object.keys(workspace.groups.mapped), ...workspace.groups.used])].sort();
   const ruleCategories: Record<'income' | 'expense', string[]> = {
     income: [...new Set([
@@ -181,8 +186,8 @@ export function TransactionsScreen({ workspace }: {
               {!workspace.legacy && <>
                 <div className="transaction-filters" role="group" aria-label="Filter transactions">
                   <label className="transaction-search">Search transactions<input type="search" value={transactionSearch} onChange={event => setTransactionSearch(event.target.value)} placeholder="Description, notes, amount…" /></label>
-                  <label>From date<input type="date" value={fromDate} onChange={event => setFromDate(event.target.value)} /></label>
-                  <label>To date<input type="date" value={toDate} onChange={event => setToDate(event.target.value)} /></label>
+                  <label>From date<LongDateInput ariaLabel="From date" value={fromDate} onChange={setFromDate} min={`${year}-01-01`} max={`${year}-12-31`} /></label>
+                  <label>To date<LongDateInput ariaLabel="To date" value={toDate} onChange={setToDate} min={`${year}-01-01`} max={`${year}-12-31`} /></label>
                   <label className="transaction-type-filter">Type<select value={typeFilter} onChange={event => setTypeFilter(event.target.value as typeof typeFilter)}><option value="all">All types</option><option value="expense">Expense</option><option value="income">Income</option><option value="skip">Skip</option></select></label>
                    <label>Category<select value={categoryFilter} onChange={event => setCategoryFilter(event.target.value)}><option value="all">All categories</option>{categoryNames.map(category => <option key={category} value={category}>{category}</option>)}</select></label>
                   <label className={`attention-filter ${attentionOnly ? 'active' : ''}`}><input type="checkbox" checked={attentionOnly} onChange={event => setAttentionOnly(event.target.checked)} />Uncategorized</label>
@@ -191,6 +196,7 @@ export function TransactionsScreen({ workspace }: {
                 </div>
                 <TransactionTable
                   rows={visibleRows}
+                  showYear={false}
                   emptyMessage={rows.length && hasActiveFilters ? 'No transactions match these filters.' : undefined}
                   readOnly={workspace.locked}
                   categoryNames={categoryNames}

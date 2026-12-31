@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { Transaction } from '../../types';
 import { normalizeTypedAmount } from './amountInput';
+import { LongDateInput } from '../../components/LongDateInput';
 
 function blankTransaction(year: number): Transaction {
   const today = new Date().toISOString().slice(0, 10);
@@ -32,7 +33,7 @@ export function ManualEntryDialog({ year, categories, onCancel, onSave }: {
     <h2 id="manual-entry-title">Add transaction</h2>
     <p>Create a new transaction in {year}. The date must be in the selected year. Amounts accept a comma or period as the decimal separator.</p>
     <div className="transaction-entry-grid">
-      <label>Date<input autoFocus type="date" min={dateStart} max={dateEnd} value={transaction.date} onChange={event => update({ date: event.target.value })} /></label>
+      <label>Date<LongDateInput autoFocus min={dateStart} max={dateEnd} value={transaction.date} onChange={date => update({ date })} /></label>
       <label>Amount<input inputMode="decimal" value={transaction.amount} onChange={event => update({ amount: event.target.value })} placeholder="e.g. -25,00 or -25.00" /></label>
       <label>Currency<input value={transaction.currency} onChange={event => update({ currency: event.target.value })} /></label>
       <label>Type<select value={transaction.type} onChange={event => update({ type: event.target.value as 'income' | 'expense' })}><option value="expense">Expense</option><option value="income">Income</option></select></label>
