@@ -1,8 +1,6 @@
 use crate::{
     domain::{
-        categories::YearCategories,
-        groups::GroupMap,
-        summary::HistoricalSummary,
+        categories::YearCategories, groups::GroupMap, summary::HistoricalSummary,
         transaction::Transaction,
     },
     storage::atomic,

@@ -65,7 +65,9 @@ pub fn validate_profiles(profiles: &[BankProfile]) -> Result<(), String> {
             .iter()
             .any(|column| column.trim().is_empty())
         {
-            return Err(format!("Profile {name:?} description columns cannot be empty"));
+            return Err(format!(
+                "Profile {name:?} description columns cannot be empty"
+            ));
         }
     }
     Ok(())
