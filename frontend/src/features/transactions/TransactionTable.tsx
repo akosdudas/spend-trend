@@ -29,7 +29,6 @@ export function TransactionTable({ rows, categoryNames = [], onChange, onCommit,
     { accessorKey: 'currency', header: 'CUR.', size: 66 },
     { accessorKey: 'type', header: 'Type', size: 100 },
     { accessorKey: 'category', header: 'Category', size: 150 },
-    { accessorKey: 'notes', header: 'Notes', size: 42 },
   ], [showYear]);
   const table = useReactTable({ data: rows, columns, getCoreRowModel: getCoreRowModel() });
   const openNote = (index: number) => {
@@ -63,17 +62,11 @@ export function TransactionTable({ rows, categoryNames = [], onChange, onCommit,
     </div>;
   };
 
-  return <div className="table-scroll"><datalist id="category-options">{categoryNames.map(name => <option key={name} value={name} />)}</datalist><table className="data-table"><thead>{table.getHeaderGroups().map(group => <tr key={group.id}>{group.headers.map(header => <th key={header.id} style={{ width: header.getSize() }}>{flexRender(header.column.columnDef.header, header.getContext())}</th>)}<th aria-label="Actions" style={{ width: 88 }} /></tr>)}</thead><tbody>{table.getRowModel().rows.map(row => <tr key={row.id}>{row.getVisibleCells().map(cell => {
+  return <div className="table-scroll"><datalist id="category-options">{categoryNames.map(name => <option key={name} value={name} />)}</datalist><table className="data-table"><thead>{table.getHeaderGroups().map(group => <tr key={group.id}>{group.headers.map(header => <th key={header.id} style={{ width: header.getSize() }}>{flexRender(header.column.columnDef.header, header.getContext())}</th>)}<th aria-label="Actions" style={{ width: 116 }} /></tr>)}</thead><tbody>{table.getRowModel().rows.map(row => <tr key={row.id}>{row.getVisibleCells().map(cell => {
     const index = row.index;
     const key = cell.column.id;
     const value = String(cell.getValue() ?? '');
     const field = key as keyof Transaction;
-    if (field === 'notes') return <td key={cell.id} className="notes-cell">
-      {value ? <button className="note-icon-button" aria-label={readOnly ? 'View note' : 'Edit note'} title={readOnly ? 'View note' : 'Edit note'} onClick={() => openNote(index)}>
-        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 4.5h14v10H9l-4 3v-3H3z" /></svg>
-      </button> : !readOnly && <button className="note-add-button" aria-label="Add note" title="Add note" onClick={() => openNote(index)}>+</button>}
-      {renderNoteEditor(index)}
-    </td>;
     return <td key={cell.id} className={field === 'date' ? 'transaction-date-cell' : undefined}>{field === 'date'
       ? formatDate(value, showYear)
       : field === 'category'
@@ -89,6 +82,10 @@ export function TransactionTable({ rows, categoryNames = [], onChange, onCommit,
         onCommit?.(index, patch);
       }} className={field === 'amount' ? 'amount-input' : field === 'currency' ? 'narrow-input' : ''} />}</td>;
   })}<td className="row-actions">
+    <button className={`note-icon-button ${row.original.notes ? 'has-note' : 'no-note'}`} aria-label={row.original.notes ? (readOnly ? 'View note' : 'Edit note') : 'Add note'} title={row.original.notes ? (readOnly ? 'View note' : 'Edit note') : 'Add note'} disabled={readOnly && !row.original.notes} onClick={() => openNote(row.index)}>
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 4.5h14v10H9l-4 3v-3H3z" /></svg>
+    </button>
+    {renderNoteEditor(row.index)}
     {!readOnly && onSplit && <button className="icon-button" aria-label="Split row" title="Split row" onClick={() => onSplit(row.index)}>÷</button>}
     {onMakeRule && <button className="icon-button" aria-label="Make rule from row" title="Make rule" onClick={() => onMakeRule(row.index)}>§</button>}
     {!readOnly && <button className="icon-button danger" aria-label="Delete row" title="Delete row" onClick={() => onDelete(row.index)}>×</button>}
