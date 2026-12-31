@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { flexRender, getCoreRowModel, useReactTable, type ColumnDef } from '@tanstack/react-table';
-import type { Transaction } from '../../types';
+import type { SourceColumn, Transaction } from '../../types';
 import { typeChangePatch, type CategoryPools } from './categoryOptions';
 import { Empty } from '../../components/common';
 import { EditableDropdown } from '../../components/EditableDropdown';
@@ -8,9 +9,84 @@ import { normalizeTypedAmount } from './amountInput';
 import { formatDate } from '../../dateFormat';
 
 type NoteEditor = { index: number; value: string };
+type TransactionRow = Transaction & { sourceDetails?: SourceColumn[] };
+
+function SourceDetailsButton({ details }: { details: SourceColumn[] }) {
+  const id = useId();
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const closeTimer = useRef<number | undefined>(undefined);
+  const [visible, setVisible] = useState(false);
+  const [position, setPosition] = useState({ left: 0, top: 0 });
+
+  const updatePosition = () => {
+    const rect = buttonRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const width = Math.min(280, window.innerWidth - 16);
+    const height = Math.min(280, details.length * 27 + 18);
+    setPosition({
+      left: Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)),
+      top: rect.bottom + height + 8 <= window.innerHeight
+        ? rect.bottom + 4
+        : Math.max(8, rect.top - height - 4),
+    });
+  };
+  const cancelClose = () => {
+    window.clearTimeout(closeTimer.current);
+  };
+  const show = () => {
+    cancelClose();
+    updatePosition();
+    setVisible(true);
+  };
+  const scheduleClose = () => {
+    cancelClose();
+    closeTimer.current = window.setTimeout(() => setVisible(false), 120);
+  };
+
+  useEffect(() => () => cancelClose(), []);
+  useEffect(() => {
+    if (!visible) return;
+    const reposition = () => updatePosition();
+    document.addEventListener('scroll', reposition, true);
+    window.addEventListener('resize', reposition);
+    return () => {
+      document.removeEventListener('scroll', reposition, true);
+      window.removeEventListener('resize', reposition);
+    };
+  }, [visible, details.length]);
+
+  return <>
+    <button
+      ref={buttonRef}
+      type="button"
+      className="source-details-button"
+      aria-label="Show original CSV details"
+      aria-describedby={visible ? id : undefined}
+      onMouseEnter={show}
+      onMouseLeave={scheduleClose}
+      onFocus={show}
+      onBlur={scheduleClose}
+    >i</button>
+    {visible && createPortal(
+      <div
+        id={id}
+        role="tooltip"
+        className="source-details-tooltip"
+        style={{ left: position.left, top: position.top }}
+        onMouseEnter={cancelClose}
+        onMouseLeave={scheduleClose}
+      >
+        <dl>{details.map((column, index) => <div key={`${column.name}-${index}`}>
+          <dt>{column.name}</dt><dd>{column.value}</dd>
+        </div>)}</dl>
+      </div>,
+      document.body,
+    )}
+  </>;
+}
 
 export function TransactionTable({ rows, categoryNames = { expense: [], income: [] }, onChange, onCommit, onDelete, onSplit, onMakeRule, allowSkip = false, readOnly = false, showYear = true, emptyMessage = 'No transactions to show.' }: {
-  rows: Transaction[];
+  rows: TransactionRow[];
   categoryNames?: CategoryPools;
   onChange: (index: number, patch: Partial<Transaction>) => void;
   onCommit?: (index: number, patch?: Partial<Transaction>) => void;
@@ -24,7 +100,7 @@ export function TransactionTable({ rows, categoryNames = { expense: [], income: 
 }) {
   const [noteEditor, setNoteEditor] = useState<NoteEditor | null>(null);
   const notePopoverRef = useRef<HTMLDivElement>(null);
-  const columns = useMemo<ColumnDef<Transaction>[]>(() => [
+  const columns = useMemo<ColumnDef<TransactionRow>[]>(() => [
     { accessorKey: 'date', header: 'Date', size: showYear ? 140 : 120 },
     { accessorKey: 'rawDescription', header: 'Description', size: 420 },
     { accessorKey: 'amount', header: 'Amount', size: 90 },
@@ -71,6 +147,11 @@ export function TransactionTable({ rows, categoryNames = { expense: [], income: 
     const field = key as keyof Transaction;
     return <td key={cell.id} className={field === 'date' ? 'transaction-date-cell' : undefined}>{field === 'date'
       ? formatDate(value, showYear)
+      : field === 'rawDescription'
+      ? <div className="description-cell-content">
+        <input aria-label="Description" type="text" value={value} disabled={readOnly} onChange={event => onChange(index, { rawDescription: event.target.value })} onBlur={() => onCommit?.(index)} />
+        {!!row.original.sourceDetails?.length && <SourceDetailsButton details={row.original.sourceDetails} />}
+      </div>
       : field === 'category'
       ? row.original.type === 'skip'
         ? null

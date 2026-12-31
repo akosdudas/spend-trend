@@ -1,7 +1,7 @@
 use crate::{
     application::{grouping, years as year_application},
     domain::{
-        profile::{self, BankProfile, ImportError},
+        profile::{self, BankProfile, ImportError, SourceColumn},
         transaction::Transaction,
     },
     storage::{config, years},
@@ -28,8 +28,11 @@ pub struct ImportYear {
 }
 
 #[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ImportPreview {
     pub rows: Vec<Transaction>,
+    pub source_columns: Vec<Vec<SourceColumn>>,
+    pub parsed_columns: Vec<String>,
     pub errors: Vec<ImportError>,
     pub years: Vec<ImportYear>,
 }
@@ -45,6 +48,8 @@ pub fn import_csv(home: &Path, profile_name: &str, bytes: &[u8]) -> Result<Impor
     let years = target_years(home, &parsed.rows)?;
     Ok(ImportPreview {
         rows: parsed.rows,
+        source_columns: parsed.source_columns,
+        parsed_columns: parsed.parsed_columns,
         errors: parsed.errors,
         years,
     })
@@ -60,6 +65,8 @@ pub fn test_profile(
     let parsed = profile::parse_csv(profile, bytes, &rules)?;
     Ok(ImportPreview {
         rows: parsed.rows,
+        source_columns: parsed.source_columns,
+        parsed_columns: parsed.parsed_columns,
         errors: parsed.errors,
         years: Vec::new(),
     })
@@ -191,6 +198,11 @@ mod tests {
         assert_eq!(preview.rows[0].raw_description, "Sample market");
         assert_eq!(preview.errors.len(), 1);
         assert!(preview.years.is_empty());
+        let wire = serde_json::to_value(&preview).unwrap();
+        assert!(wire.get("sourceColumns").is_some());
+        assert!(wire.get("parsedColumns").is_some());
+        assert!(wire.get("source_columns").is_none());
+        assert!(wire.get("parsed_columns").is_none());
         assert!(config::load_profiles(temp.path()).unwrap().is_empty());
     }
 

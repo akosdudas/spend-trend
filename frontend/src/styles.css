@@ -97,6 +97,15 @@ button { cursor: pointer; }
 .editable-dropdown-options > div { padding: 7px 9px; cursor: pointer; }
 .editable-dropdown-options > div:hover, .editable-dropdown-options > div.active { background: #edf4ee; color: #34443b; }
 .data-table .row-actions { width: 116px; min-width: 116px; }
+.description-cell-content { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.description-cell-content > input { flex: 1; min-width: 0; }
+.source-details-button { flex: 0 0 18px; width: 18px; height: 18px; padding: 0; border: 1px solid #a8b6aa; border-radius: 50%; background: #f7faf7; color: #63796a; font: 600 11px/16px Inter, sans-serif; cursor: help; }
+.source-details-button:hover, .source-details-button:focus-visible { border-color: #66816d; background: #edf4ee; color: #416a53; outline: none; }
+.source-details-tooltip { position: fixed; z-index: 1000; box-sizing: border-box; width: max-content; max-width: min(280px, calc(100vw - 16px)); max-height: 280px; overflow: auto; padding: 9px 11px; border: 1px solid #d8e1d9; border-radius: 6px; background: #fff; box-shadow: 0 5px 16px rgba(32, 50, 40, .18); color: #48594e; font-size: 10px; line-height: 1.4; }
+.source-details-tooltip dl { display: grid; gap: 5px; margin: 0; }
+.source-details-tooltip dl > div { display: grid; grid-template-columns: minmax(72px, 40%) minmax(0, 1fr); gap: 10px; }
+.source-details-tooltip dt { overflow-wrap: anywhere; color: #78877d; font-weight: 600; }
+.source-details-tooltip dd { min-width: 0; margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
 .note-icon-button.no-note { opacity: .12; }
 .note-icon-button.no-note:hover, .note-icon-button.no-note:focus-visible { opacity: .8; }
 .note-icon-button.no-note:disabled { cursor: default; }

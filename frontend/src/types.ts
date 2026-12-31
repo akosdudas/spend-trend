@@ -12,9 +12,11 @@ export interface BankProfile { name: string; defaultCurrency: string; currencyCo
 export interface CategoryRule { pattern: string; type: RuleType; category?: string | null; }
 export interface RuleSet { rules: CategoryRule[]; revision: string; conflictingPatterns: string[]; }
 export interface ParseError { lineNumber: number; message: string; }
+export interface SourceColumn { name: string; value: string; }
+export interface StagedTransaction extends Transaction { sourceDetails?: SourceColumn[]; }
 export interface ImportDuplicateMatch { imported: Transaction; existing: Transaction; }
 export interface ImportYear { year: number; state: 'missing' | 'open' | 'legacy'; locked: boolean; imported: number; possibleDuplicates: ImportDuplicateMatch[]; }
-export interface ImportPreview { rows: Transaction[]; errors: ParseError[]; years: ImportYear[]; }
+export interface ImportPreview { rows: Transaction[]; sourceColumns: SourceColumn[][]; parsedColumns: string[]; errors: ParseError[]; years: ImportYear[]; }
 export interface AppInfo { dataHome: string | null; configured: boolean; pointerFile?: string | null; }
 export interface YearCategories { income: Record<string, null>; expense: Record<string, string | null>; }
 export interface GroupView { categories: YearCategories; mapped: Record<string, string>; used: string[]; incomeUsed: string[]; globalGroups: string[]; catalogRevision: string; }

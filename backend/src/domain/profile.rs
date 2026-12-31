@@ -110,8 +110,18 @@ pub struct ImportError {
 }
 
 #[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceColumn {
+    pub name: String,
+    pub value: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ImportResult {
     pub rows: Vec<Transaction>,
+    pub source_columns: Vec<Vec<SourceColumn>>,
+    pub parsed_columns: Vec<String>,
     pub errors: Vec<ImportError>,
 }
 
@@ -177,11 +187,30 @@ pub fn parse_csv(
 
     let mut result = ImportResult {
         rows: Vec::new(),
+        source_columns: Vec::new(),
+        parsed_columns: {
+            let mut columns = vec![profile.date_column.clone(), profile.amount_column.clone()];
+            if let Some(currency_column) = &profile.currency_column {
+                columns.push(currency_column.clone());
+            }
+            columns.extend(profile.description_columns.iter().cloned());
+            columns.sort();
+            columns.dedup();
+            columns
+        },
         errors: Vec::new(),
     };
     for (index, item) in reader.records().enumerate() {
         let row = item.map_err(|error| error.to_string())?;
         let get = |column: usize| normalize_cell(row.get(column).unwrap_or(""));
+        let source_columns = headers
+            .iter()
+            .enumerate()
+            .map(|(column, name)| SourceColumn {
+                name: name.to_string(),
+                value: row.get(column).unwrap_or("").to_string(),
+            })
+            .collect::<Vec<_>>();
         let parsed = (|| -> Result<Transaction, String> {
             let raw_date = get(date_index);
             let date = NaiveDate::parse_from_str(&raw_date, &profile.date_format)
@@ -227,7 +256,10 @@ pub fn parse_csv(
             })
         })();
         match parsed {
-            Ok(transaction) => result.rows.push(transaction),
+            Ok(transaction) => {
+                result.rows.push(transaction);
+                result.source_columns.push(source_columns);
+            }
             Err(message) => result.errors.push(ImportError {
                 line_number: index + 2,
                 message,
@@ -375,12 +407,23 @@ mod tests {
                 category: Some("food".into()),
             },
         ];
-        let input =
-            "Date;Amount;Description\n2025-01-03;-12,50;Card   Market\n2025-01-04;bad;Other\n";
+        let input = "Date;Amount;Description;Merchant\n2025-01-03;-12,50;Card   Market;Sample Shop\n2025-01-04;bad;Other;Unknown Shop\n";
         let result = parse_csv(&profile, input.as_bytes(), &rules).unwrap();
         assert_eq!(result.rows.len(), 1);
         assert_eq!(result.rows[0].category, "food");
         assert_eq!(result.rows[0].amount, "-12.5");
+        assert_eq!(result.source_columns.len(), 1);
+        assert_eq!(result.source_columns[0].len(), 4);
+        assert_eq!(result.source_columns[0][2].name, "Description");
+        assert_eq!(result.source_columns[0][2].value, "Card   Market");
+        assert_eq!(result.source_columns[0][3].name, "Merchant");
+        assert_eq!(result.source_columns[0][3].value, "Sample Shop");
+        assert_eq!(result.parsed_columns, vec!["Amount", "Date", "Description"]);
+        let preview = serde_json::to_value(&result).unwrap();
+        assert_eq!(preview["sourceColumns"][0][3]["name"], "Merchant");
+        assert_eq!(preview["sourceColumns"][0][3]["value"], "Sample Shop");
+        assert!(preview.get("source_columns").is_none());
+        assert_eq!(preview["parsedColumns"][0], "Amount");
         assert_eq!(result.errors[0].line_number, 3);
     }
 

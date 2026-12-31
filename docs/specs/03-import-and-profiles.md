@@ -85,20 +85,24 @@ stored batch.
   leaves the profile unselected. The suggestion is visible and can be changed; no file paths or
   previous choices are remembered. Staging is disabled until every file has a profile.
 3. **Stage** — per file, with its profile: signed `amount` (parsed via `decimalSeparator`), `date`
- (day only), assembled `rawDescription`, and per-row `currency`. A row whose amount fails to parse
- is **skipped and reported** in review, never silently accepted. Every rule matches normalized
- `rawDescription` regardless of amount sign or current type (`04-categorization.md`). A winning
- income/expense rule assigns both `type` and `category`; a winning skip rule assigns `type=skip` and
- clears `category`. Only when no rule matches does the amount sign supply the default type, with a
- blank category. Rule application does not change the signed amount.
-  Staged rows appear in memory in the Transactions screen's separate Staged review queue. Staging
-  selects that queue; switching to a year and back does not discard or commit staged edits.
- A file that fails to parse is reported on its own row; other files still stage.
+  (day only), assembled `rawDescription`, and per-row `currency`. A row whose amount fails to parse
+  is **skipped and reported** in review, never silently accepted. Every rule matches normalized
+   `rawDescription` regardless of amount sign or current type (`04-categorization.md`). A winning
+   income/expense rule assigns both `type` and `category`; a winning skip rule assigns `type=skip` and
+   clears `category`. Only when no rule matches does the amount sign supply the default type, with a
+   blank category. Rule application does not change the signed amount.
+   Staged rows appear in memory in the Transactions screen's separate Staged review queue. Staging
+   selects that queue; switching to a year and back does not discard or commit staged edits.
+   The import preview also carries every CSV column and its value for each successfully parsed row.
+   In Staged, an information icon beside the description exposes non-empty columns not already
+   represented by the parsed date, amount, currency, or assembled description. This source detail is
+   transient: it is not sent when committing and is not stored with transactions.
+   A file that fails to parse is reported on its own row; other files still stage.
 4. **Review inline** — edit `category`/`type`, touch up `amount`, add `notes`, delete a row,
- rewrite a foreign-currency row, split a row, bulk-edit matching rows (`07-ux.md`), or make a rule
- from a row (`04-categorization.md`).
- Filter to **needs-attention** (uncategorized) to handle the bulk via rules and focus on the
- few unknowns. No per-row "done" gate.
+  rewrite a foreign-currency row, split a row, bulk-edit matching rows (`07-ux.md`), or make a rule
+  from a row (`04-categorization.md`).
+  Filter to **needs-attention** (uncategorized) to handle the bulk via rules and focus on the
+  few unknowns. No per-row "done" gate.
 5. **Commit** — non-skipped rows are appended to the correct year file(s) by date; skipped rows
  are discarded. A target year with no data is created (`02`). A new expense category takes its group
  from the nearest earlier year that maps the name; otherwise it is committed without a group and shows

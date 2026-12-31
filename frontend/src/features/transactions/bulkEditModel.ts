@@ -1,4 +1,4 @@
-import type { BulkEditOperation, Transaction } from '../../types';
+import type { BulkEditOperation, SourceColumn, StagedTransaction, Transaction } from '../../types';
 import { filterTransactionIndexes, type TransactionFilters } from './transactionFilters.ts';
 
 export type BulkEditMode = 'assign' | 'convert' | 'delete';
@@ -27,19 +27,29 @@ export function stagedBulkEditAvailability(rowCount: number, busy: boolean) {
 }
 
 export async function applyBulkEditInView(
-  rows: Transaction[],
+  rows: Array<Transaction & { sourceDetails?: SourceColumn[] }>,
   indexes: number[],
   operation: BulkEditOperation,
   staged: boolean,
   apply: (rows: Transaction[], indexes: number[], operation: BulkEditOperation) => Promise<Transaction[]>,
   persist: (rows: Transaction[]) => Promise<boolean>,
-  setStaged: (rows: Transaction[]) => void,
+  setStaged: (rows: StagedTransaction[]) => void,
   setError: (message: string) => void,
 ): Promise<boolean> {
   try {
     const updated = await apply(rows, indexes, operation);
     if (staged) {
-      setStaged(updated);
+      if (!rows.some(row => row.sourceDetails?.length)) {
+        setStaged(updated);
+        return true;
+      }
+      const removed = new Set(indexes);
+      const sourceDetails = operation.type === 'delete'
+        ? rows.filter((_, index) => !removed.has(index)).map(row => row.sourceDetails)
+        : rows.map(row => row.sourceDetails);
+      setStaged(updated.map((row, index) => sourceDetails[index]?.length
+        ? { ...row, sourceDetails: sourceDetails[index] }
+        : row));
       return true;
     }
     return await persist(updated);

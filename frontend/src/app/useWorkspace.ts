@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, errorText } from '../api';
 import type {
   AnalysisFilterOptions, AnalysisFilters, AnalysisRow, AppInfo, BankProfile, CategoryRule, GroupCatalog, GroupView, ImportPreview,
-  BulkConversionPreview, BulkEditOperation, ParseError, SavedView, Transaction, YearInfo,
+  BulkConversionPreview, BulkEditOperation, ParseError, SavedView, StagedTransaction, Transaction, YearInfo,
 } from '../types';
 
 export type ChartType = NonNullable<SavedView['chart']>;
@@ -23,6 +23,10 @@ const defaultDashboardView: SavedView = {
   measure: 'sum', filters: { type: ['expense'] }, builtIn: 'spending-by-category',
 };
 const analysisFilterFields = ['year', 'type', 'category', 'group', 'merchant', 'currency'] as const;
+
+function withoutSourceDetails(rows: readonly StagedTransaction[]): Transaction[] {
+  return rows.map(({ sourceDetails: _sourceDetails, ...row }) => row);
+}
 
 function parseAnalysisFilters(value: unknown): AnalysisFilters {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
@@ -62,7 +66,7 @@ export function useWorkspace() {
   const [years, setYears] = useState<YearInfo[]>([]);
   const [year, setYear] = useState(new Date().getFullYear());
   const [rows, setRows] = useState<Transaction[]>([]);
-  const [staged, setStaged] = useState<Transaction[]>([]);
+  const [staged, setStaged] = useState<StagedTransaction[]>([]);
   const [parseErrors, setParseErrors] = useState<ParseError[]>([]);
   const [profiles, setProfiles] = useState<BankProfile[]>([]);
   const [rules, setRules] = useState<CategoryRule[]>([]);
@@ -238,7 +242,11 @@ export function useWorkspace() {
     api.suggestImportProfile(path);
 
   const stageImports = (files: Array<{ name: string; preview: ImportPreview }>) => {
-    const added = files.flatMap(({ preview }) => preview.rows);
+    const added = files.flatMap(({ preview }) => preview.rows.map((row, index) => {
+      const sourceDetails = (preview.sourceColumns[index] ?? []).filter(column =>
+        !preview.parsedColumns.includes(column.name) && column.value.trim() !== '');
+      return sourceDetails.length ? { ...row, sourceDetails } : row;
+    }));
     const problems = files.flatMap(({ name, preview }) =>
       preview.errors.map(issue => ({ ...issue, message: `${name}: ${issue.message}` })));
     setStaged(current => [...current, ...added]);
@@ -265,7 +273,7 @@ export function useWorkspace() {
     setBusy(true);
     setError('');
     try {
-      await api.commitRows(staged);
+      await api.commitRows(withoutSourceDetails(staged));
       setStaged([]);
       setParseErrors([]);
       await refresh(year);
@@ -285,9 +293,11 @@ export function useWorkspace() {
         rule.category ?? null,
         saveRule,
         rulesRevision,
-        staged,
+        withoutSourceDetails(staged),
       );
-      setStaged(result.rows);
+      setStaged(result.rows.map((row, index) => staged[index]?.sourceDetails?.length
+        ? { ...row, sourceDetails: staged[index].sourceDetails }
+        : row));
       setRules(result.ruleSet.rules);
       setRulesRevision(result.ruleSet.revision);
       setRuleConflicts(result.ruleSet.conflictingPatterns);
@@ -305,7 +315,7 @@ export function useWorkspace() {
   };
 
   const countRuleMatches = useCallback((pattern: string) =>
-    api.countRuleMatches(year, pattern, staged), [year, staged]);
+    api.countRuleMatches(year, pattern, withoutSourceDetails(staged)), [year, staged]);
 
   const suggestRulePattern = useCallback((description: string) =>
     api.rulePatternSuggestion(description), []);
@@ -333,10 +343,10 @@ export function useWorkspace() {
     api.previewSplitAmount(originalAmount, splitAmount), []);
 
   const previewBulkConversion = useCallback((conversionRows: Transaction[], sourceCurrency: string, targetCurrency: string, rate: string, direction: 'multiply' | 'divide', keepOriginalInNotes: boolean): Promise<BulkConversionPreview[]> =>
-    api.previewBulkConversion(conversionRows, sourceCurrency, targetCurrency, rate, direction, keepOriginalInNotes), []);
+    api.previewBulkConversion(withoutSourceDetails(conversionRows), sourceCurrency, targetCurrency, rate, direction, keepOriginalInNotes), []);
 
   const applyBulkEdit = useCallback((sourceRows: Transaction[], indexes: number[], operation: BulkEditOperation): Promise<Transaction[]> =>
-    api.applyBulkEdit(sourceRows, indexes, operation), []);
+    api.applyBulkEdit(withoutSourceDetails(sourceRows), indexes, operation), []);
 
   // Groups tab: edits here write straight to the year's map.
   const assignGroup = async (category: string, group: string) => {

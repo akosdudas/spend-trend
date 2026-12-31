@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { Transaction } from '../src/types.ts';
+import type { StagedTransaction, Transaction } from '../src/types.ts';
 import { applyBulkEditInView, buildBulkEditOperation, bulkCandidateIndexes, candidateRowClass, currencyChoices, seedBulkEditFilters, selectionForCandidates, stagedBulkEditAvailability, toggleSelection, yearBulkEditAvailability } from '../src/features/transactions/bulkEditModel.ts';
 import type { TransactionFilters } from '../src/features/transactions/transactionFilters.ts';
 
@@ -97,4 +97,25 @@ test('year apply persists the Rust-produced rows once, while staged apply replac
   assert.equal(applied, 2);
   assert.equal(persisted, 1);
   assert.equal(stagedRows, updated);
+});
+
+test('staged bulk deletion keeps source details aligned with the remaining rows', async () => {
+  const staged = rows.slice(0, 2).map((row, index) => ({
+    ...row,
+    sourceDetails: [{ name: 'Reference', value: `ref-${index}` }],
+  }));
+  let result: StagedTransaction[] = [];
+  const updated = [staged[1]];
+  const saved = await applyBulkEditInView(
+    staged,
+    [0],
+    { type: 'delete' },
+    true,
+    async () => updated,
+    async () => assert.fail('staged rows must not be persisted'),
+    next => { result = next; },
+    message => assert.fail(message),
+  );
+  assert.equal(saved, true);
+  assert.deepEqual(result, [staged[1]]);
 });
