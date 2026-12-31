@@ -37,3 +37,10 @@ and reference other docs by filename (not section number).
    committing.
 2. **Stack and constraints** are defined in `docs/specs/08-tech-stack.md` — follow them rather than
    introducing new dependencies.
+3. **Existing data must keep loading.** Real data homes already exist and have no app-managed
+   backups (`docs/specs/02-storage.md`). Before changing on-disk formats or load/save behavior,
+   state the compatibility impact on existing files and get explicit confirmation — a request to
+   change behavior is not confirmation that data compatibility may break. Prefer backward-compatible
+   changes; never migrate or rewrite real data unprompted. Intentional format changes update the
+   affected tests and specs in the same change. An unexpected test failure is treated as a regression
+   to discuss, not a test to rewrite.
