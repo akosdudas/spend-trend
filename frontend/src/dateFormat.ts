@@ -1,10 +1,13 @@
-const monthFormatter = new Intl.DateTimeFormat(undefined, { month: 'long', timeZone: 'UTC' });
+const monthFormatters = {
+  long: new Intl.DateTimeFormat(undefined, { month: 'long', timeZone: 'UTC' }),
+  short: new Intl.DateTimeFormat(undefined, { month: 'short', timeZone: 'UTC' }),
+};
 
-export function formatDate(value: string, includeYear = true): string {
+export function formatDate(value: string, includeYear = true, monthStyle: 'long' | 'short' = 'long'): string {
   const parsed = parseIsoDate(value);
   if (!parsed) return value;
   const [year, month, day] = parsed;
-  const formatted = `${monthName(year, month)} ${day}`;
+  const formatted = `${monthName(year, month, monthStyle)} ${day}`;
   return includeYear ? `${year} ${formatted}` : formatted;
 }
 
@@ -23,6 +26,6 @@ function isValidDate(year: number, month: number, day: number): boolean {
     && date.getUTCDate() === day;
 }
 
-function monthName(year: number, month: number): string {
-  return monthFormatter.format(new Date(Date.UTC(year, month - 1, 1)));
+function monthName(year: number, month: number, style: 'long' | 'short'): string {
+  return monthFormatters[style].format(new Date(Date.UTC(year, month - 1, 1)));
 }

@@ -10,6 +10,7 @@ import { SplitDialog } from './SplitDialog';
 import { TransactionTable } from './TransactionTable';
 import { LongDateInput } from '../../components/LongDateInput';
 import { YearStrip } from './YearStrip';
+import { filterTransactionIndexes } from './transactionFilters';
 
 type SubTab = 'transactions' | 'categories';
 type TransactionsView = 'year' | 'staged';
@@ -33,6 +34,11 @@ export function TransactionsScreen({ workspace }: {
   const [typeFilter, setTypeFilter] = useState<'all' | Transaction['type']>('all');
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [stagedAttentionOnly, setStagedAttentionOnly] = useState(false);
+  const [stagedSearch, setStagedSearch] = useState('');
+  const [stagedFromDate, setStagedFromDate] = useState('');
+  const [stagedToDate, setStagedToDate] = useState('');
+  const [stagedTypeFilter, setStagedTypeFilter] = useState<'all' | Transaction['type']>('all');
+  const [stagedCategoryFilter, setStagedCategoryFilter] = useState('all');
   const [splitIndex, setSplitIndex] = useState<number | null>(null);
   const [addingTransaction, setAddingTransaction] = useState(false);
   const [ruleDialog, setRuleDialog] = useState<{
@@ -47,6 +53,7 @@ export function TransactionsScreen({ workspace }: {
     setToDate('');
   }, [year]);
   const categoryNames = [...new Set([...Object.keys(workspace.groups.mapped), ...workspace.groups.used])].sort();
+  const stagedCategoryNames = [...new Set([...categoryNames, ...staged.map(row => row.category).filter(Boolean)])].sort();
   const ruleCategories: Record<'income' | 'expense', string[]> = {
     income: [...new Set([
       ...rows.filter(row => row.type === 'income').map(row => row.category),
@@ -75,24 +82,28 @@ export function TransactionsScreen({ workspace }: {
     }
   };
 
-  const needsAttention = (row: Transaction) => row.type !== 'skip' && !row.category.trim();
   const normalizedSearch = transactionSearch.trim().toLocaleLowerCase();
-  const visibleIndexes = rows.flatMap((row, index) => {
-    const matchesSearch = !normalizedSearch || [row.amount, row.currency, row.type, row.rawDescription, row.category, row.notes]
-      .some(value => value.toLocaleLowerCase().includes(normalizedSearch));
-    return matchesSearch
-      && (!fromDate || row.date >= fromDate)
-      && (!toDate || row.date <= toDate)
-      && (typeFilter === 'all' || row.type === typeFilter)
-      && (categoryFilter === 'all' || row.category === categoryFilter)
-      && (!attentionOnly || needsAttention(row))
-      ? [index]
-      : [];
+  const visibleIndexes = filterTransactionIndexes(rows, {
+    search: normalizedSearch,
+    fromDate,
+    toDate,
+    type: typeFilter,
+    category: categoryFilter,
+    uncategorizedOnly: attentionOnly,
   });
   const visibleRows = visibleIndexes.map(index => rows[index]);
   const originalIndex = (visibleIndex: number) => visibleIndexes[visibleIndex];
   const hasActiveFilters = !!normalizedSearch || !!fromDate || !!toDate || typeFilter !== 'all' || categoryFilter !== 'all' || attentionOnly;
-  const stagedIndexes = staged.flatMap((row, index) => !stagedAttentionOnly || needsAttention(row) ? [index] : []);
+  const normalizedStagedSearch = stagedSearch.trim().toLocaleLowerCase();
+  const stagedIndexes = filterTransactionIndexes(staged, {
+    search: normalizedStagedSearch,
+    fromDate: stagedFromDate,
+    toDate: stagedToDate,
+    type: stagedTypeFilter,
+    category: stagedCategoryFilter,
+    uncategorizedOnly: stagedAttentionOnly,
+  });
+  const hasActiveStagedFilters = !!normalizedStagedSearch || !!stagedFromDate || !!stagedToDate || stagedTypeFilter !== 'all' || stagedCategoryFilter !== 'all' || stagedAttentionOnly;
   const stagedTransactions = staged.filter(row => row.type !== 'skip').length;
   const hasYears = workspace.years.length > 0;
   const hasStagedContent = staged.length > 0 || workspace.parseErrors.length > 0;
@@ -137,20 +148,32 @@ export function TransactionsScreen({ workspace }: {
           <div className="panel-title">
             <div><h2>Staged rows</h2><p>{staged.length} rows waiting for review. Nothing is saved until you commit; skipped rows are discarded.</p></div>
             <div className="inline-actions">
-              {staged.length > 0 && <button className="button secondary" onClick={() => setStagedAttentionOnly(!stagedAttentionOnly)}>{stagedAttentionOnly ? 'Show all staged rows' : 'Uncategorized'}</button>}
               {hasStagedContent && <button className="button subtle" onClick={() => { workspace.setStaged([]); workspace.setParseErrors([]); }}>Discard staged</button>}
               {staged.length > 0 && <button className="button primary" disabled={workspace.busy || blockedTargets.size > 0} onClick={() => void workspace.commitStaged()}>Commit {stagedTransactions} rows</button>}
             </div>
           </div>
           {staged.length > 0
-            ? <TransactionTable
-              rows={stagedIndexes.map(index => staged[index])}
-              allowSkip
-              categoryNames={categoryNames}
-              onChange={(index, patch) => workspace.updateStagedRow(stagedIndexes[index], patch)}
-              onDelete={index => workspace.setStaged(staged.filter((_, rowIndex) => rowIndex !== stagedIndexes[index]))}
-              onMakeRule={index => void makeRule(staged[stagedIndexes[index]])}
-            />
+            ? <>
+              <div className="transaction-filters" role="group" aria-label="Filter staged transactions">
+                <label className="transaction-search">Search staged rows<input type="search" value={stagedSearch} onChange={event => setStagedSearch(event.target.value)} placeholder="Description, notes, amount…" /></label>
+                <label>From date<LongDateInput ariaLabel="Staged from date" value={stagedFromDate} onChange={setStagedFromDate} shortMonth /></label>
+                <label>To date<LongDateInput ariaLabel="Staged to date" value={stagedToDate} onChange={setStagedToDate} shortMonth /></label>
+                <label className="transaction-type-filter">Type<select value={stagedTypeFilter} onChange={event => setStagedTypeFilter(event.target.value as typeof stagedTypeFilter)}><option value="all">All types</option><option value="expense">Expense</option><option value="income">Income</option><option value="skip">Skip</option></select></label>
+                <label>Category<select value={stagedCategoryFilter} onChange={event => setStagedCategoryFilter(event.target.value)}><option value="all">All categories</option>{stagedCategoryNames.map(category => <option key={category} value={category}>{category}</option>)}</select></label>
+                <label className={`attention-filter ${stagedAttentionOnly ? 'active' : ''}`}><input type="checkbox" checked={stagedAttentionOnly} onChange={event => setStagedAttentionOnly(event.target.checked)} />Uncategorized</label>
+                <button className={`clear-filters ${hasActiveStagedFilters ? '' : 'inactive'}`} aria-label="Clear staged filters" title="Clear filters" disabled={!hasActiveStagedFilters} aria-hidden={!hasActiveStagedFilters} tabIndex={hasActiveStagedFilters ? 0 : -1} onClick={() => { setStagedSearch(''); setStagedFromDate(''); setStagedToDate(''); setStagedTypeFilter('all'); setStagedCategoryFilter('all'); setStagedAttentionOnly(false); }}><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="6.25" /><path d="m5.5 5.5 5 5m0-5-5 5" /></svg></button>
+                <span className="transaction-result-count">Showing {stagedIndexes.length.toLocaleString()} of {staged.length.toLocaleString()}</span>
+              </div>
+              <TransactionTable
+                rows={stagedIndexes.map(index => staged[index])}
+                allowSkip
+                emptyMessage={hasActiveStagedFilters ? 'No staged rows match these filters.' : undefined}
+                categoryNames={stagedCategoryNames}
+                onChange={(index, patch) => workspace.updateStagedRow(stagedIndexes[index], patch)}
+                onDelete={index => workspace.setStaged(staged.filter((_, rowIndex) => rowIndex !== stagedIndexes[index]))}
+                onMakeRule={index => void makeRule(staged[stagedIndexes[index]])}
+              />
+            </>
             : <p className="muted">No rows to review. Import another CSV or discard the parse errors.</p>}
         </section>
       </>
@@ -186,8 +209,8 @@ export function TransactionsScreen({ workspace }: {
               {!workspace.legacy && <>
                 <div className="transaction-filters" role="group" aria-label="Filter transactions">
                   <label className="transaction-search">Search transactions<input type="search" value={transactionSearch} onChange={event => setTransactionSearch(event.target.value)} placeholder="Description, notes, amount…" /></label>
-                  <label>From date<LongDateInput ariaLabel="From date" value={fromDate} onChange={setFromDate} min={`${year}-01-01`} max={`${year}-12-31`} /></label>
-                  <label>To date<LongDateInput ariaLabel="To date" value={toDate} onChange={setToDate} min={`${year}-01-01`} max={`${year}-12-31`} /></label>
+                  <label>From date<LongDateInput ariaLabel="From date" value={fromDate} onChange={setFromDate} min={`${year}-01-01`} max={`${year}-12-31`} shortMonth /></label>
+                  <label>To date<LongDateInput ariaLabel="To date" value={toDate} onChange={setToDate} min={`${year}-01-01`} max={`${year}-12-31`} shortMonth /></label>
                   <label className="transaction-type-filter">Type<select value={typeFilter} onChange={event => setTypeFilter(event.target.value as typeof typeFilter)}><option value="all">All types</option><option value="expense">Expense</option><option value="income">Income</option><option value="skip">Skip</option></select></label>
                    <label>Category<select value={categoryFilter} onChange={event => setCategoryFilter(event.target.value)}><option value="all">All categories</option>{categoryNames.map(category => <option key={category} value={category}>{category}</option>)}</select></label>
                   <label className={`attention-filter ${attentionOnly ? 'active' : ''}`}><input type="checkbox" checked={attentionOnly} onChange={event => setAttentionOnly(event.target.checked)} />Uncategorized</label>
