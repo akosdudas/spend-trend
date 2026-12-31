@@ -27,7 +27,8 @@ on-screen controls and the result redraws instantly; **Save as view** is a butto
 
 Transaction amounts remain signed cash flow (`01-domain-model.md`). Within each group and currency,
 analysis computes **spending = −sum of expense amounts** and **income = sum of income amounts**.
-Thus a purchase of −100 and an expense refund of +20 yield spending of 80. Do not take the absolute
+Thus a purchase of −100 and an expense refund of +20 yield spending of 80, including when the same
+matching expense rule assigned both rows to expense (`04-categorization.md`). Do not take the absolute
 value of individual rows or totals: a net refund may make spending negative. Historical summary
 amounts already use these analytical signs (`05-historical-data.md`).
 
@@ -35,7 +36,8 @@ The default `sum` keeps spending and income as distinct, labeled series or table
 both types occur in a group, even if type is not a selected group-by dimension. Never combine them
 into an unlabeled total or infer their meaning from a chart title or label. An expense-only or
 income-only result shows only the applicable series. The type field, not the amount sign, determines
-the series, including when type was overridden in review. Filters apply before aggregation.
+the series, whether type was assigned by a rule or overridden in review. Filters apply before
+aggregation.
 Chart axes show the selected group-by values without automatic year/currency suffixes. When a
 category or other grouping spans multiple year/currency segments, charts retain separate series and
 identify only the extra segment dimensions needed to distinguish them; year or currency already on

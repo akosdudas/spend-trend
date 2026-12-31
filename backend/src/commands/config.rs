@@ -120,11 +120,10 @@ pub fn apply_rule_to_staged(
 pub fn count_rule_matches(
     year: i32,
     pattern: String,
-    kind: String,
     staged: Vec<crate::domain::transaction::Transaction>,
     state: State<'_, AppState>,
 ) -> Result<config_application::RuleMatchCounts, String> {
-    config_application::count_rule_matches(state.home()?, year, &pattern, &kind, &staged)
+    config_application::count_rule_matches(state.home()?, year, &pattern, &staged)
 }
 
 #[tauri::command]

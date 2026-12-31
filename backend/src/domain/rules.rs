@@ -1,4 +1,5 @@
 use super::{profile::CategoryRule, text::normalize, transaction::Transaction};
+use std::collections::{BTreeMap, BTreeSet};
 
 pub fn matches_pattern(pattern: &str, description: &str) -> bool {
     let pattern = normalize(pattern);
@@ -8,14 +9,10 @@ pub fn matches_pattern(pattern: &str, description: &str) -> bool {
 pub fn best_matching_rule<'a>(
     rules: &'a [CategoryRule],
     description: &str,
-    transaction_type: &str,
 ) -> Option<&'a CategoryRule> {
     let normalized_description = normalize(description);
     let mut best: Option<(&CategoryRule, usize)> = None;
     for rule in rules {
-        if rule.kind != "skip" && rule.kind != transaction_type {
-            continue;
-        }
         let pattern = normalize(&rule.pattern);
         if pattern.is_empty() || !normalized_description.contains(&pattern) {
             continue;
@@ -34,6 +31,7 @@ pub fn apply_selected_rule(
     rows: &[Transaction],
     rule: &CategoryRule,
 ) -> Result<Vec<Transaction>, String> {
+    rule.validate()?;
     let pattern = normalize(&rule.pattern);
     if pattern.is_empty() {
         return Err("Rule pattern cannot be empty.".into());
@@ -41,39 +39,62 @@ pub fn apply_selected_rule(
     Ok(rows
         .iter()
         .map(|row| {
-            if (rule.kind != "skip" && rule.kind != row.kind)
-                || !matches_pattern(&pattern, &row.raw_description)
-            {
+            if !matches_pattern(&pattern, &row.raw_description) {
                 return row.clone();
             }
             let mut updated = row.clone();
-            if rule.kind == "skip" {
-                updated.kind = "skip".into();
-                updated.category.clear();
+            updated.kind = rule.kind.clone();
+            updated.category = if rule.kind == "skip" {
+                String::new()
             } else {
-                updated.category = rule.category.clone().unwrap_or_default();
-            }
+                rule.category.clone().unwrap_or_default()
+            };
             updated
         })
         .collect())
 }
 
-pub fn count_matches(pattern: &str, rule_type: &str, rows: &[Transaction]) -> usize {
+pub fn count_matches(pattern: &str, rows: &[Transaction]) -> usize {
     let pattern = normalize(pattern);
     if pattern.is_empty() {
         return 0;
     }
     rows.iter()
-        .filter(|row| {
-            (rule_type == "skip" || row.kind == rule_type)
-                && matches_pattern(&pattern, &row.raw_description)
-        })
+        .filter(|row| matches_pattern(&pattern, &row.raw_description))
         .count()
+}
+
+pub fn conflicting_patterns(rules: &[CategoryRule]) -> Vec<String> {
+    let mut outcomes_by_pattern: BTreeMap<String, BTreeSet<(String, Option<String>)>> =
+        BTreeMap::new();
+    for rule in rules {
+        let pattern = normalize(&rule.pattern);
+        if pattern.is_empty() {
+            continue;
+        }
+        let category = if rule.kind == "skip" {
+            None
+        } else {
+            Some(rule.category.clone().unwrap_or_default())
+        };
+        outcomes_by_pattern
+            .entry(pattern)
+            .or_default()
+            .insert((rule.kind.clone(), category));
+    }
+    outcomes_by_pattern
+        .into_iter()
+        .filter(|(_, outcomes)| outcomes.len() > 1)
+        .map(|(pattern, _)| pattern)
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{apply_selected_rule, best_matching_rule, count_matches, matches_pattern};
+    use super::{
+        apply_selected_rule, best_matching_rule, conflicting_patterns, count_matches,
+        matches_pattern,
+    };
     use crate::domain::{profile::CategoryRule, transaction::Transaction};
 
     fn row(description: &str, kind: &str) -> Transaction {
@@ -103,7 +124,7 @@ mod tests {
             },
         ];
         assert_eq!(
-            best_matching_rule(&rules, "CARD   MARKET 8", "expense")
+            best_matching_rule(&rules, "CARD   MARKET 8")
                 .unwrap()
                 .category
                 .as_deref(),
@@ -112,55 +133,62 @@ mod tests {
     }
 
     #[test]
-    fn matching_uses_the_transaction_type_pool_and_keeps_skip_global() {
+    fn matching_is_description_global_and_ties_keep_file_order() {
         let rules = vec![
-            CategoryRule {
-                pattern: "market".into(),
-                kind: "expense".into(),
-                category: Some("groceries".into()),
-            },
             CategoryRule {
                 pattern: "merchant market".into(),
                 kind: "income".into(),
                 category: Some("wages".into()),
             },
+            CategoryRule {
+                pattern: " merchant   market ".into(),
+                kind: "expense".into(),
+                category: Some("groceries".into()),
+            },
+            CategoryRule {
+                pattern: "market".into(),
+                kind: "skip".into(),
+                category: None,
+            },
         ];
-        assert_eq!(
-            best_matching_rule(&rules, "Merchant market", "expense")
-                .unwrap()
-                .category
-                .as_deref(),
-            Some("groceries")
-        );
-        assert_eq!(
-            best_matching_rule(&rules, "Merchant market", "income")
-                .unwrap()
-                .category
-                .as_deref(),
-            Some("wages")
-        );
+        let matched = best_matching_rule(&rules, "Merchant market").unwrap();
+        assert_eq!(matched.kind, "income");
+        assert_eq!(matched.category.as_deref(), Some("wages"));
     }
 
     #[test]
-    fn match_count_and_apply_share_the_same_normalizer() {
-        let rows = vec![row("Card   Market", "expense"), row("other", "skip")];
+    fn match_count_and_apply_are_global_and_assign_type_and_category() {
+        let mut purchase = row("Card   Market", "expense");
+        purchase.amount = "-100".into();
+        let mut chargeback = row("Card market chargeback", "income");
+        chargeback.amount = "20".into();
+        let rows = vec![purchase, chargeback, row("other", "skip")];
         let rule = CategoryRule {
             pattern: " card market ".into(),
             kind: "expense".into(),
             category: Some("food".into()),
         };
+
         assert!(matches_pattern(&rule.pattern, &rows[0].raw_description));
-        assert_eq!(count_matches(&rule.pattern, "expense", &rows), 1);
-        assert_eq!(count_matches(&rule.pattern, "income", &rows), 0);
-        assert_eq!(
-            apply_selected_rule(&rows, &rule).unwrap()[0].category,
-            "food"
-        );
-        assert_eq!(count_matches("   ", "expense", &rows), 0);
-        assert_eq!(
-            apply_selected_rule(&rows, &rule).unwrap()[0].kind,
-            "expense"
-        );
+        assert_eq!(count_matches(&rule.pattern, &rows), 2);
+        let updated = apply_selected_rule(&rows, &rule).unwrap();
+        assert!(updated[..2].iter().all(|row| row.kind == "expense"));
+        assert!(updated[..2].iter().all(|row| row.category == "food"));
+        assert_eq!(updated[0].amount, "-100");
+        assert_eq!(updated[1].amount, "20");
+        assert_eq!(updated[2].kind, "skip");
+        assert_eq!(count_matches("   ", &rows), 0);
+    }
+
+    #[test]
+    fn selected_rule_rejects_an_invalid_type() {
+        let rule = CategoryRule {
+            pattern: "market".into(),
+            kind: "refund".into(),
+            category: Some("food".into()),
+        };
+        let error = apply_selected_rule(&[row("Market", "income")], &rule).unwrap_err();
+        assert!(error.contains("invalid type \"refund\""));
     }
 
     #[test]
@@ -176,7 +204,54 @@ mod tests {
         };
         let updated = apply_selected_rule(&rows, &rule).unwrap();
         assert!(updated.iter().all(|row| row.kind == "skip"));
-        assert_eq!(count_matches(&rule.pattern, "skip", &rows), 2);
+        assert_eq!(count_matches(&rule.pattern, &rows), 2);
+    }
+
+    #[test]
+    fn conflict_detection_uses_normalized_patterns_and_assigned_outcomes() {
+        let rules = vec![
+            CategoryRule {
+                pattern: " Market  ".into(),
+                kind: "expense".into(),
+                category: Some("food".into()),
+            },
+            CategoryRule {
+                pattern: "market".into(),
+                kind: "expense".into(),
+                category: Some("food".into()),
+            },
+            CategoryRule {
+                pattern: "MARKET".into(),
+                kind: "income".into(),
+                category: Some("refund".into()),
+            },
+            CategoryRule {
+                pattern: "salary".into(),
+                kind: "income".into(),
+                category: Some("pay".into()),
+            },
+            CategoryRule {
+                pattern: " salary ".into(),
+                kind: "income".into(),
+                category: Some("wages".into()),
+            },
+            CategoryRule {
+                pattern: "transfer".into(),
+                kind: "skip".into(),
+                category: None,
+            },
+            CategoryRule {
+                pattern: " transfer ".into(),
+                kind: "skip".into(),
+                category: Some("ignored".into()),
+            },
+            CategoryRule {
+                pattern: "   ".into(),
+                kind: "expense".into(),
+                category: Some("food".into()),
+            },
+        ];
+        assert_eq!(conflicting_patterns(&rules), vec!["market", "salary"]);
     }
 
     #[test]

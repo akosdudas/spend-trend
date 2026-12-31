@@ -81,6 +81,27 @@ pub struct CategoryRule {
     pub category: Option<String>,
 }
 
+impl CategoryRule {
+    pub fn validate(&self) -> Result<(), String> {
+        if matches!(self.kind.as_str(), "income" | "expense" | "skip") {
+            Ok(())
+        } else {
+            Err(format!(
+                "Rule {:?} has invalid type {:?}; expected income, expense, or skip",
+                self.pattern, self.kind
+            ))
+        }
+    }
+}
+
+pub fn validate_rules(rules: &[CategoryRule]) -> Result<(), String> {
+    for (index, rule) in rules.iter().enumerate() {
+        rule.validate()
+            .map_err(|error| format!("Rule {}: {error}", index + 1))?;
+    }
+    Ok(())
+}
+
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ImportError {
@@ -125,6 +146,7 @@ pub fn parse_csv(
     bytes: &[u8],
     rules: &[CategoryRule],
 ) -> Result<ImportResult, String> {
+    validate_rules(rules)?;
     let text = String::from_utf8_lossy(bytes)
         .trim_start_matches('\u{feff}')
         .to_string();
@@ -183,11 +205,14 @@ pub fn parse_csv(
             } else {
                 "income"
             };
-            let (kind, category) = match best_matching_rule(rules, &description, default_kind) {
-                Some(rule) if rule.kind == "skip" => ("skip".to_string(), String::new()),
+            let (kind, category) = match best_matching_rule(rules, &description) {
                 Some(rule) => (
-                    default_kind.to_string(),
-                    rule.category.clone().unwrap_or_default(),
+                    rule.kind.clone(),
+                    if rule.kind == "skip" {
+                        String::new()
+                    } else {
+                        rule.category.clone().unwrap_or_default()
+                    },
                 ),
                 None => (default_kind.to_string(), String::new()),
             };
@@ -360,7 +385,7 @@ mod tests {
     }
 
     #[test]
-    fn csv_import_uses_amount_sign_before_applying_type_specific_rules() {
+    fn csv_import_expense_rule_applies_to_purchase_and_chargeback() {
         let profile = BankProfile {
             name: "Sample".into(),
             default_currency: "EUR".into(),
@@ -372,24 +397,60 @@ mod tests {
             decimal_separator: ",".into(),
             description_columns: vec!["Description".into()],
         };
+        let rules = vec![CategoryRule {
+            pattern: "market".into(),
+            kind: "expense".into(),
+            category: Some("groceries".into()),
+        }];
+        let input = "Date;Amount;Description\n2025-01-03;-100;Market purchase\n2025-01-04;20;Market chargeback\n2025-01-05;5;Unmatched refund\n2025-01-06;-5;Unmatched purchase\n";
+        let result = parse_csv(&profile, input.as_bytes(), &rules).unwrap();
+
+        assert_eq!(result.rows[0].kind, "expense");
+        assert_eq!(result.rows[0].category, "groceries");
+        assert_eq!(result.rows[0].amount, "-100");
+        assert_eq!(result.rows[1].kind, "expense");
+        assert_eq!(result.rows[1].category, "groceries");
+        assert_eq!(result.rows[1].amount, "20");
+        assert_eq!(result.rows[2].kind, "income");
+        assert_eq!(result.rows[3].kind, "expense");
+    }
+
+    #[test]
+    fn csv_import_income_and_skip_rules_ignore_amount_sign() {
+        let profile = profile("Sample", ";", &["Description"]);
         let rules = vec![
             CategoryRule {
                 pattern: "employer".into(),
                 kind: "income".into(),
-                category: Some("Employer A".into()),
+                category: Some("salary".into()),
             },
             CategoryRule {
-                pattern: "employer".into(),
-                kind: "expense".into(),
-                category: Some("reimbursement".into()),
+                pattern: "transfer".into(),
+                kind: "skip".into(),
+                category: None,
             },
         ];
-        let input = "Date;Amount;Description\n2025-01-03;100;Employer\n2025-01-04;-25;Employer\n";
+        let input = "Date;Amount;Description\n2025-01-03;-25;Employer correction\n2025-01-04;100;Employer\n2025-01-05;-10;Internal transfer\n2025-01-06;10;Internal transfer\n";
         let result = parse_csv(&profile, input.as_bytes(), &rules).unwrap();
+
         assert_eq!(result.rows[0].kind, "income");
-        assert_eq!(result.rows[0].category, "Employer A");
-        assert_eq!(result.rows[1].kind, "expense");
-        assert_eq!(result.rows[1].category, "reimbursement");
+        assert_eq!(result.rows[0].category, "salary");
+        assert_eq!(result.rows[1].kind, "income");
+        assert_eq!(result.rows[2].kind, "skip");
+        assert_eq!(result.rows[2].category, "");
+        assert_eq!(result.rows[3].kind, "skip");
+    }
+
+    #[test]
+    fn csv_import_rejects_an_invalid_rule_type() {
+        let profile = profile("Sample", ";", &["Description"]);
+        let rules = vec![CategoryRule {
+            pattern: "market".into(),
+            kind: "refund".into(),
+            category: Some("groceries".into()),
+        }];
+        let error = parse_csv(&profile, b"Date;Amount;Description\n", &rules).unwrap_err();
+        assert!(error.contains("invalid type \"refund\""));
     }
 
     #[test]

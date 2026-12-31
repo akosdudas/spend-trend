@@ -38,8 +38,8 @@ export const api = {
   unlockYear: (year: number) => invoke<void>('unlock_year', { year }),
   applyRuleToStaged: (pattern: string, kind: CategoryRule['type'], category: string | null, saveRule: boolean, expectedRevision: string, rows: Transaction[]) =>
     invoke<ApplyRuleResult>('apply_rule_to_staged', { pattern, kind, category, saveRule, expectedRevision, rows }),
-  countRuleMatches: (year: number, pattern: string, type: CategoryRule['type'], staged: Transaction[]) =>
-    invoke<RuleMatchCounts>('count_rule_matches', { year, pattern, kind: type, staged }),
+  countRuleMatches: (year: number, pattern: string, staged: Transaction[]) =>
+    invoke<RuleMatchCounts>('count_rule_matches', { year, pattern, staged }),
   rulePatternSuggestion: (description: string) =>
     invoke<string>('rule_pattern_suggestion', { description }),
   splitTransaction: (year: number, baseRows: Transaction[], rows: Transaction[], rowIndex: number, splitAmount: string, splitCategory: string) =>

@@ -7,7 +7,7 @@ export function RuleDialog({ description, initialPattern, initialType, initialCa
   initialType: CategoryRule['type'];
   initialCategory: string;
   categories: Record<'income' | 'expense', string[]>;
-  matches: (pattern: string, type: CategoryRule['type']) => Promise<RuleMatchCounts>;
+  matches: (pattern: string) => Promise<RuleMatchCounts>;
   onCancel: () => void;
   onApply: (rule: CategoryRule, saveRule: boolean) => Promise<boolean>;
 }) {
@@ -22,13 +22,13 @@ export function RuleDialog({ description, initialPattern, initialType, initialCa
     let stale = false;
     setCounts(null);
     setCountError('');
-    void matches(pattern, type).then(result => {
+    void matches(pattern).then(result => {
       if (!stale) setCounts(result);
     }).catch(error => {
       if (!stale) setCountError(error instanceof Error ? error.message : String(error));
     });
     return () => { stale = true; };
-  }, [matches, pattern, type]);
+  }, [matches, pattern]);
 
   const submit = async (saveRule: boolean) => {
     if (applying) return;
@@ -41,5 +41,5 @@ export function RuleDialog({ description, initialPattern, initialType, initialCa
   const availableCategories = type === 'skip' ? [] : categories[type];
   const canApply = pattern.trim().length > 0 && (type === 'skip' || category.length > 0);
 
-  return <div className="modal-backdrop" role="presentation"><section className="panel modal-panel rule-dialog" role="dialog" aria-modal="true" aria-labelledby="rule-title"><h2 id="rule-title">Make a rule from this row</h2><p>Matches {counts ? `${counts.staged} staged rows and ${counts.committed} committed rows in the selected year.` : countError || 'Checking matching rows…'}</p><label>Pattern<input value={pattern} onChange={event => setPattern(event.target.value)} /></label><label>Rule set<select value={type} onChange={event => { const nextType = event.target.value as CategoryRule['type']; setType(nextType); if (nextType !== 'skip' && !categories[nextType].includes(category)) setCategory(''); }}><option value="income">Income</option><option value="expense">Expense</option><option value="skip">Skip</option></select></label>{type !== 'skip' && <label>Category<select value={category} onChange={event => setCategory(event.target.value)}><option value="">Select a category…</option>{availableCategories.map(name => <option key={name} value={name}>{name}</option>)}</select></label>}<div className="form-footer"><span className="muted">{description}</span><div className="inline-actions"><button className="button secondary" disabled={applying} onClick={onCancel}>Cancel</button><button className="button secondary" disabled={!canApply || applying} onClick={() => void submit(false)}>{applying ? 'Applying…' : 'Apply to all staged'}</button><button className="button primary" disabled={!canApply || applying} onClick={() => void submit(true)}>{applying ? 'Applying…' : 'Save rule & apply'}</button></div></div></section></div>;
+  return <div className="modal-backdrop" role="presentation"><section className="panel modal-panel rule-dialog" role="dialog" aria-modal="true" aria-labelledby="rule-title"><h2 id="rule-title">Make a rule from this row</h2><p>Description matches: {counts ? `${counts.staged} staged rows and ${counts.committed} committed rows in the selected year.` : countError || 'Checking matching rows…'}</p><p className="muted">Counts include every current type. Applying updates both type and category on staged matches; Skip clears the category.</p><label>Pattern<input value={pattern} onChange={event => setPattern(event.target.value)} /></label><label>Assign type<select value={type} onChange={event => { const nextType = event.target.value as CategoryRule['type']; setType(nextType); if (nextType !== 'skip' && !categories[nextType].includes(category)) setCategory(''); }}><option value="income">Income</option><option value="expense">Expense</option><option value="skip">Skip</option></select></label>{type !== 'skip' && <label>Category<select value={category} onChange={event => setCategory(event.target.value)}><option value="">Select a category…</option>{availableCategories.map(name => <option key={name} value={name}>{name}</option>)}</select></label>}<div className="form-footer"><span className="muted">{description}</span><div className="inline-actions"><button className="button secondary" disabled={applying} onClick={onCancel}>Cancel</button><button className="button secondary" disabled={!canApply || applying} onClick={() => void submit(false)}>{applying ? 'Applying…' : 'Apply to all staged'}</button><button className="button primary" disabled={!canApply || applying} onClick={() => void submit(true)}>{applying ? 'Applying…' : 'Save rule & apply'}</button></div></div></section></div>;
 }

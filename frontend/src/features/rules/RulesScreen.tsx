@@ -11,8 +11,8 @@ function RuleTable({ title, kind, rules, onDelete }: {
 }) {
   const indexed = indexedRulesOfType(rules, kind);
   const description = kind === 'skip'
-    ? 'Applies to either income or expense descriptions.'
-    : `Evaluated only for ${kind} transactions.`;
+    ? 'Marks every matching description as Skip and clears its category.'
+    : `Assigns ${kind} and the category to every matching description.`;
 
   return <section className="panel">
     <div className="panel-title"><div><h2>{title}</h2><p>{description}</p></div></div>
@@ -28,10 +28,11 @@ function RuleTable({ title, kind, rules, onDelete }: {
 }
 
 export function RulesScreen({ workspace }: {
-  workspace: Pick<Workspace, 'rules' | 'rulesRevision' | 'deleteRule' | 'error'>;
+  workspace: Pick<Workspace, 'rules' | 'rulesRevision' | 'ruleConflicts' | 'deleteRule' | 'error'>;
 }) {
   const [pending, setPending] = useState<(IndexedRule & { revision: string }) | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const conflicts = workspace.ruleConflicts;
 
   const confirmDelete = async () => {
     if (!pending || deleting) return;
@@ -58,10 +59,14 @@ export function RulesScreen({ workspace }: {
     <section className="panel">
       <div className="panel-title"><div>
         <h2>Categorization rules</h2>
-        <p>Rules are global and affect future imports, not committed transactions. Income and expense rules use the amount-sign type; skip rules apply to either type. Patterns match descriptions as substrings; the longest match wins.</p>
+        <p>Rules are global and affect future imports, not committed transactions. Every rule matches descriptions regardless of amount sign or current type. The winning rule assigns its type and category; Skip clears the category. Patterns match as substrings; the longest match wins and ties follow rules.json order.</p>
       </div></div>
       <p className="rules-help">Create rules from a transaction or staged row with <strong>Make a rule</strong>. To change a pattern or target, delete the rule and create a replacement from a row. A year-specific category rename can also offer to update matching expense-rule targets.</p>
     </section>
+    {conflicts.length > 0 && <section className="panel" role="alert">
+      <div className="panel-title"><div><h2>Conflicting rule patterns</h2><p>These normalized patterns have different assigned types or categories. All rules remain active and ties still follow rules.json order; delete or replace conflicts to remove the ambiguity.</p></div></div>
+      <ul>{conflicts.map(pattern => <li key={pattern}><code>{pattern}</code></li>)}</ul>
+    </section>}
     <RuleTable title="Income rules" kind="income" rules={workspace.rules} onDelete={(index, rule) => setPending({ index, rule, revision: workspace.rulesRevision })} />
     <RuleTable title="Expense rules" kind="expense" rules={workspace.rules} onDelete={(index, rule) => setPending({ index, rule, revision: workspace.rulesRevision })} />
     <RuleTable title="Skip rules" kind="skip" rules={workspace.rules} onDelete={(index, rule) => setPending({ index, rule, revision: workspace.rulesRevision })} />
@@ -71,7 +76,7 @@ export function RulesScreen({ workspace }: {
         <p>It will no longer match future imports. Existing transactions are not changed.</p>
         <dl className="rule-confirm-details">
           <dt>Pattern</dt><dd><code>{pending.rule.pattern}</code></dd>
-          <dt>Rule set</dt><dd>{pending.rule.type}</dd>
+          <dt>Assigns type</dt><dd>{pending.rule.type}</dd>
           {pending.rule.type !== 'skip' && <><dt>Category</dt><dd>{pending.rule.category ?? ''}</dd></>}
         </dl>
         {workspace.error && <p className="field-error" role="alert">{workspace.error}</p>}

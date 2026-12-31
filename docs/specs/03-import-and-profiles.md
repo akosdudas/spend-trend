@@ -13,6 +13,8 @@ errors. The JSON representation remains an implementation detail; profiles are s
 
 Any key starting with `_` (e.g. `_comment`) is ignored on load — a way to annotate a hand-edited
 entry without it being treated as a field. This applies to `bank-profiles.json` and `rules.json`.
+Rule saves/deletes may rewrite `rules.json` using only `pattern`/`type`/`category`, so these
+annotations and other unknown keys are not preserved (`02-storage.md`).
 
 ### 1.1 Field reference
 
@@ -25,7 +27,7 @@ Column names are always the exact header strings from the CSV.
 | `currencyColumn` | Optional source column giving per-row currency |
 | `delimiter` | One char: `,` `;` `\t` |
 | `dateColumn` / `dateFormat` | Source date column + `strftime` format; datetime is truncated to the day. If several date columns exist, pick one |
-| `amountColumn` | The signed amount column, **negative = expense** (name it directly, e.g. `"Amount"`) |
+| `amountColumn` | The signed amount column (name it directly, e.g. `"Amount"`); its sign supplies only the no-match type default |
 | `decimalSeparator` | The amount's decimal character, `","` or `"."` (below) |
 | `descriptionColumns` | Ordered headers joined into `rawDescription`; put the readable type/label column first, then the payee; omit noisy columns |
 
@@ -40,8 +42,9 @@ field.
 **`decimalSeparator`** — the amount column's decimal character: `","` (e.g. `1.234,56`,
 `5480,34`) or `"."` (e.g. `1,234.56`, `1234.56`). Parsing keeps digits, the sign, and this
 character and strips everything else (thousands separators, spaces, currency symbols, a leading
-`+`), then reads it as a number. **Sign meaning is fixed** — negative is an expense, positive
-income — so nothing to configure; the per-row `type` default follows (overridable in review).
+`+`), then reads it as a number. The sign is retained and supplies only the fallback type when no
+rule matches: negative → expense, positive → income. A winning rule assigns type/category or skip
+instead (`04-categorization.md`).
 
 **`descriptionColumns`** — concatenated (space-joined) into `rawDescription`; type-label first so
 rules can match the *nature* of a row (e.g. a `Type`/`Description` column). Examples:
@@ -82,10 +85,12 @@ stored batch.
   leaves the profile unselected. The suggestion is visible and can be changed; no file paths or
   previous choices are remembered. Staging is disabled until every file has a profile.
 3. **Stage** — per file, with its profile: signed `amount` (parsed via `decimalSeparator`), `date`
- (day only), assembled `rawDescription`, per-row `currency`, and a default `type` from the
- amount sign. A row whose amount fails to parse is **skipped and reported** in review, never
- silently accepted. The amount sign determines `type`, then matching rules (`04`) assign a category
- from that type's pool or pre-mark the row as `type=skip`.
+ (day only), assembled `rawDescription`, and per-row `currency`. A row whose amount fails to parse
+ is **skipped and reported** in review, never silently accepted. Every rule matches normalized
+ `rawDescription` regardless of amount sign or current type (`04-categorization.md`). A winning
+ income/expense rule assigns both `type` and `category`; a winning skip rule assigns `type=skip` and
+ clears `category`. Only when no rule matches does the amount sign supply the default type, with a
+ blank category. Rule application does not change the signed amount.
   Staged rows appear in memory in the Transactions screen's separate Staged review queue. Staging
   selects that queue; switching to a year and back does not discard or commit staged edits.
  A file that fails to parse is reported on its own row; other files still stage.
@@ -169,16 +174,18 @@ applying. Three batch operations share this preview flow:
 
 ## 3. Amount & sign normalization
 
-The `amountColumn` is a **signed** number: **negative = expense, positive = income** (fixed, not
-configured); the per-row `type` default follows the sign, overridable in review. Number parsing
-keeps digits, the sign, and the profile's `decimalSeparator` and strips everything else (thousands
-separators, spaces, currency symbols, a leading `+`), then normalizes the decimal to a dot.
-The signed amount stays visible in staging and on committed transactions; committing or changing
-the type does not flip it. Analysis derives spending and income without changing it (`06-analysis.md`).
+The `amountColumn` is a **signed** number. Negative supplies the default `expense` type and positive
+the default `income` type **only when no rule matches**; rules can assign either type or skip
+regardless of sign (`04-categorization.md`). Number parsing keeps digits, the sign, and the profile's
+`decimalSeparator` and strips everything else (thousands separators, spaces, currency symbols, a
+leading `+`), then normalizes the decimal to a dot. The signed amount stays visible in staging and on
+committed transactions; rule application, committing, or changing the type never flips it. Analysis
+derives spending and income without changing it (`06-analysis.md`).
 
 ## 4. Income
 
-Income is imported as ordinary `type=income` rows (salary, dividends, benefits). Who received it
-is in the `category`; the payer is in `rawDescription`. Income not on any statement is
-hand-entered. A positive-amount refund is `type=expense` in its expense category (so it nets down
-that category's spend), set in review.
+Income is represented by `type=income` rows (salary, dividends, benefits), whether assigned by a
+rule or entered by hand. Who received it is in the `category`; the payer is in `rawDescription`.
+Income not on any statement is hand-entered. A positive-amount refund can be `type=expense` in its
+expense category (so it nets down that category's spend), assigned by a matching expense rule or set
+in review.

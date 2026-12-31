@@ -23,8 +23,9 @@ month-over-month and year-over-year, including spending versus income over multi
 ## Goals
 
 - Import bank CSVs of varying formats via per-bank, editable **profiles**.
-- **Automatically categorize** transactions by matching the description text (case-insensitive
- substring, longest match wins), with manual override per row.
+- **Automatically categorize** transactions by matching normalized description text (case-insensitive
+ substring, longest normalized pattern wins). Rules assign type and category, or skip; amount sign
+ is only the no-match type default. Manual override remains per row.
 - Store recent data at **transaction level** (editable) and past data as **annual category sums** (hand-written).
 - Provide **monthly and yearly** views per category and group, with month-over-month and
  year-over-year comparison.

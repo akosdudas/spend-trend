@@ -83,9 +83,13 @@ composed rather than inherited. It does not require classes.
 - Rust serialized types define the wire format; TypeScript wire types mirror them.
 - Command and argument names appear in TypeScript only in the API boundary.
 - Wire names are camelCase, mapped with `serde`; a Rust `kind` serializes as `type`.
+- Rule-set responses include Rust-computed `conflictingPatterns` for the advisory Rules-screen
+  warning. This is response metadata, not a stored rule field (`02-storage.md`, `07-ux.md`).
 - A type lives with the layer that gives it meaning. A separate transfer or storage type is added
   only when its shape differs.
-- Unknown keys in pass-through JSON (saved views, settings) survive a load and save.
+- Unknown keys in pass-through JSON (saved views, settings) survive a load and save. Rule files are
+  the exception: rule saves/deletes use only `pattern`/`type`/`category` and may drop unknown keys
+  (`02-storage.md`).
 - A contract change updates both sides, affected tests, and specs together.
 
 ## 7. Testing

@@ -10,7 +10,7 @@ export type BulkEditOperation =
   | { type: 'delete' };
 export interface BankProfile { name: string; defaultCurrency: string; currencyColumn?: string | null; delimiter: string; dateColumn: string; dateFormat: string; amountColumn: string; decimalSeparator: ',' | '.'; descriptionColumns: string[]; }
 export interface CategoryRule { pattern: string; type: RuleType; category?: string | null; }
-export interface RuleSet { rules: CategoryRule[]; revision: string; }
+export interface RuleSet { rules: CategoryRule[]; revision: string; conflictingPatterns: string[]; }
 export interface ParseError { lineNumber: number; message: string; }
 export interface ImportYear { year: number; state: 'missing' | 'open' | 'legacy'; locked: boolean; imported: number; overlapping: number; }
 export interface ImportPreview { rows: Transaction[]; errors: ParseError[]; years: ImportYear[]; }

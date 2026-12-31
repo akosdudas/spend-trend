@@ -3,11 +3,11 @@
 Logical entities and relationships. Physical storage is in `02-storage.md`.
 
 ```text
-BankProfile ──parses (import)──▶ Transaction ──has──▶ type (income|expense) + category (text)
+BankProfile ──parses (import)──▶ Transaction ──has──▶ type + category
                                      ▲                        │
-                                     │ assigns type+category  │ folds up via
+                                     │ rule assigns outcome   │ folds up via
                                 CategoryRule                  ▼
-                                (matches description)   CategoryGroupMap ──▶ group
+                                (normalized description) CategoryGroupMap ──▶ group
 
 HistoricalSummary ──▶ type + category (text)
 ```
@@ -25,12 +25,14 @@ The model is deliberately small. Not modeled as entities:
 
 ## 2. Entities
 
-### 2.1 Type & Category (stored per transaction)
+### 2.1 Type & Category
 
-- **`type`** — `income` or `expense`. The primary split; drives spending-vs-income directly.
-  Defaults from the amount sign at import and is overridable.
+- **`type`** — `income` or `expense` on stored rows; `skip` is a staged-row state. The primary split;
+  drives spending-vs-income directly. At import, the amount sign supplies the default only when no
+  rule matches; a winning rule or manual edit can assign a different type.
 - **`category`** — one free-text value within that type's pool. Income and expense categories are
-  separate namespaces (an income "salary" and an expense "groceries" never mix).
+  separate namespaces (an income "salary" and an expense "groceries" never mix). A skip row has no
+  category.
 
 Categories have **no entity and no versioning**: a category is the text on rows plus its group entry
 in the year's map (§2.2). A category is created by typing it into a transaction. The UI offers
@@ -40,8 +42,9 @@ Locking a year requires every used category to have a group.
 
 **Rename** is an in-app operation scoped to one year (`07-ux.md`): it rewrites that year's rows and
 map entry together. Renaming into an existing name merges the two, retaining the target's group.
-Other years do not change. Matching global expense rules are shown and the user may explicitly update
-their targets; otherwise rules stay unchanged (`04-categorization.md`).
+Other years do not change. Global rules assigning `type=expense` and targeting the old name are shown,
+and the user may explicitly update their targets; otherwise rules stay unchanged
+(`04-categorization.md`).
 
 ### 2.2 Group — analytical fold-up (expense only)
 
@@ -95,32 +98,40 @@ import are not stored.
 | `date` | date | Transaction day (no time) |
 | `amount` | decimal | Signed cash-flow amount, retained after import and commit (`03-import-and-profiles.md`); rewritable for currency conversion |
 | `currency` | string | Recorded per row |
-| `type` | `income` \| `expense` | Defaults from amount sign; overridable |
+| `type` | `income` \| `expense` \| `skip` (staged only) | Amount sign is the fallback only when no rule matches; rule/manual assignment is overridable |
 | `rawDescription` | string | Original bank text (empty for manual cash rows) |
-| `category` | string | Free-text category within the `type` pool |
+| `category` | string | Free-text category within the `type` pool; blank for skip or uncategorized |
 | `notes` | string? | Free-text annotation |
 
 No id/hash, no origin, no audit fields, no `group` column (derived), no status. Income "who /
 which company" needs no dedicated fields — the `category` carries the person, the `rawDescription`
 the payer.
 
-The type is independent of the amount sign after import. For example, a positive expense is a
-refund that reduces spending; changing type does not discard or flip the amount. Analysis derives
-spending and income from both fields without changing stored rows (`06-analysis.md`).
+The type is independent of the amount sign after import. A rule can assign either income or expense
+to either sign, and skip clears the category. For example, a shop purchase of -100 and a positive
+chargeback of +20 matched by the same expense rule are both expense, with net spending of 80.
+Changing type or applying a rule never discards or flips the signed amount. Analysis derives spending
+and income from both fields without changing stored rows (`06-analysis.md`).
 
 ### 2.4 CategoryRule
 
-A text pattern mapped to an income/expense category pool or to a global skip action. Three fields:
+A text pattern mapped to an outcome and normalized transiently for matching. `rules.json` remains a
+top-level JSON array; each rule object uses only `pattern`, `type`, and `category` (`category` may be
+absent or null):
 
 | Field | Type | Notes |
 |-------|------|-------|
 | `pattern` | string | Matched as a case-insensitive **substring** of the normalized `rawDescription` (`04-categorization.md`) |
-| `type` | `income` \| `expense` \| `skip` | Income/expense rules are evaluated only for rows of that amount-sign type; `skip` is global and drops the row at commit |
-| `category` | string? | Target category when `type` is income/expense |
+| `type` | `income` \| `expense` \| `skip` | Outcome assigned to matching rows; only these values are valid |
+| `category` | string? | Target category for income/expense; ignored and cleared for skip |
 
-For a row's type, matching rules from that type's pool and global skip rules compete; the **longest
-pattern wins**, ties break by order in `rules.json`. A category rule never changes the row's type.
-Disable a rule by deleting it. There is no match-type, priority, or fuzzy option.
+Every rule is matched against normalized `rawDescription`, regardless of the row's current or
+amount-sign type. The **longest normalized pattern wins**; ties break by order in `rules.json`. A
+winning income/expense rule assigns **both** transaction `type` and `category`; a winning skip rule
+assigns `type=skip` and clears `category`. If no rule matches, a new row keeps its amount-sign
+default type and blank category. Rule/type assignment never changes the signed amount. Invalid
+hand-edited rule types are load errors, not transaction values (`02-storage.md`). Disable a rule by
+deleting it. There is no match-type, priority, or fuzzy option.
 
 ### 2.5 BankProfile
 
@@ -134,13 +145,14 @@ How to parse one bank's CSV format, including how to determine currency. Editabl
 | `currencyColumn` | string? | Optional source column giving per-row currency |
 | `delimiter` | string | field delimiter |
 | `dateColumn` / `dateFormat` | string | source column + `strftime` format (datetime truncated to day) |
-| `amountColumn` | string | the **signed** amount column (negative = expense) |
+| `amountColumn` | string | the **signed** amount column; its sign supplies only the no-match type default |
 | `decimalSeparator` | string | the amount's decimal character, `","` or `"."` (all other non-digit/sign characters are stripped) |
 | `descriptionColumns` | string[] | columns concatenated into `rawDescription` |
 
 Files are always read as UTF-8; a byte-order mark, if present, is stripped automatically (no
 `encoding` field). A **header row is required** (columns are referenced by name), so there is no
-`hasHeader`/`skipRows`. Sign meaning is fixed (negative = expense), not a configured convention.
+`hasHeader`/`skipRows`. Sign meaning is fixed for the fallback (negative = expense, positive = income),
+not a configured convention; matching rules can override it (`04-categorization.md`).
 
 ### 2.6 HistoricalSummary
 
@@ -186,5 +198,5 @@ period field; it aggregates by date like everything else. It comes primarily fro
   re-import.
 - **Skipped rows are not stored.** Rows dropped in review (matched by a `type=skip` rule or
   removed by hand) are never written.
-- **Rules run at import.** Nothing records auto-vs-manual; after a row is saved its category is
-  just a value, edited inline or in bulk thereafter (`07-ux.md`).
+- **Rules run at import.** Nothing records auto-vs-manual; after a row is saved its type and category
+  are just values, edited inline or in bulk thereafter (`07-ux.md`).

@@ -1,9 +1,11 @@
 # 04 — Categorization
 
-Income and expense types are determined first from the amount sign. Rules then assign a category
-from the matching type's rule pool by matching description text. Global skip rules can mark either
-type to be dropped. There is no vendor entity. Entities in `01-domain-model.md`; a rule is defined
-in `01`.
+At import, the amount sign supplies only a fallback `income`/`expense` type. Every saved rule is
+matched against normalized `rawDescription`, regardless of the row's current or amount-sign type. A
+winning income/expense rule assigns both type and category; a winning skip rule assigns `type=skip`
+and clears category. Rule `type` is validated on load as `income`, `expense`, or `skip`; any other
+hand-edited value is an error and never reaches transaction matching. There is no vendor entity.
+Entities are in `01-domain-model.md`; rule storage is in `02-storage.md`.
 
 ## 1. Normalization (pre-match)
 
@@ -12,48 +14,54 @@ minimal way (transient, not stored): **lowercase, collapse internal whitespace, 
 nothing else. A substring match already ignores the volatile noise around the stable merchant
 token (store numbers, POS-terminal variants, etc.), so there is nothing to strip.
 
-Because a profile folds the bank's type/label column into `rawDescription` (`03`), a pattern
-can key on the nature of a row, not just the merchant: `salary` → an income category; `exchange` /
-`topup` / `internal transfer` → skip.
+Because a profile folds the bank's type/label column into `rawDescription`
+(`03-import-and-profiles.md`), a pattern can key on the nature of a row, not just the merchant: `salary` → an income type and
+category; `exchange` / `topup` / `internal transfer` → skip.
 
-## 2. Matching — substring, longest wins
+## 2. Matching — substring, longest normalized pattern wins
 
-- A category rule is considered only when its type matches the row's amount-sign type. A skip rule
-  is considered for either type. A rule **matches** when its normalized `pattern` is a **substring**
-  of the normalized description.
-- If several rules match, the one with the **longest pattern** wins; ties break by order in
-  `rules.json`.
-- A winning income/expense rule assigns only its category; it does not change the row's type. A
-  winning skip rule pre-marks the row to be dropped.
-- No match → **uncategorized** (blank category), shown in the needs-attention filter.
+- A rule **matches** when its normalized `pattern` is a **substring** of the normalized description.
+  All income, expense, and skip rules compete for every row; neither the row's current type nor its
+  amount-sign type filters the candidates.
+- If several rules match, the one with the **longest normalized pattern** wins; ties break by order
+  in `rules.json`.
+- A winning income/expense rule assigns **both** the row's `type` and its `category`. A winning skip
+  rule assigns `type=skip` and clears `category`.
+- With no matching rule, a new row keeps its amount-sign default type (negative → expense, positive
+  → income) and has a blank category, shown in the needs-attention filter.
+- Rule application never changes the signed amount. For example, a shop purchase of -100 and a
+  positive chargeback of +20 matched by the same expense rule are both expense, so net spending is
+  80 (`06-analysis.md`).
 
 No fuzzy matching, scores, thresholds, or priority. Specificity is controlled by how long a
 pattern is chosen to be.
 
 ### 2.1 Skip rules
 
-A `type=skip` rule is global and pre-marks matching rows (transfers, savings moves, card-bill
-payments) to be dropped at commit, regardless of the amount sign. Skipped rows are not stored (`01`);
-they can be un-skipped in review, and a skip rule re-marks them on any re-import.
+A `type=skip` rule matches by description regardless of amount sign or current type. It assigns
+`type=skip` and clears `category`, pre-marking matching rows (transfers, savings moves, card-bill
+payments) to be dropped at commit. Skipped rows are not stored (`01-domain-model.md`); they can be
+un-skipped in review, and a skip rule re-marks them on any re-import.
 
 ## 3. Category values
 
 `category` is free text, scoped to the year where it is used or set up; entering a new value is
-always allowed. There are no global category entities or validity dates. Rules are global and target
-category text, so a rule can introduce its target in any imported year. Groups are an analytical
-fold-up (`01-domain-model.md`).
+always allowed. There are no global category entities or validity dates. Rules are global;
+income/expense rules target category text plus the type they assign, so a rule can introduce its
+target in any imported year. Groups are an analytical fold-up (`01-domain-model.md`).
 
-Renaming an expense category in one year checks global expense rules for targets exactly matching
-the old category name. If any match, show them and offer to update all those targets to the new name
-or leave them unchanged; cancel leaves both the year and rules untouched. Explain that updated rules
-affect future imports into any year, not already committed rows. Other rule types and other years are
-never changed. Renaming into an existing category follows the same check.
+Renaming an expense category in one year checks global rules assigning `type=expense` for targets
+exactly matching the old category name. If any match, show them and offer to update all those targets
+to the new name or leave them unchanged; cancel leaves both the year and rules untouched. Explain
+that updated rules affect future imports into any year, not already committed rows. Rules assigning
+other types and other years are never changed. Renaming into an existing category follows the same
+check.
 
 ## 4. Manual override
 
 In review the user can set/change `type` and `category` or toggle a row's skip mark by hand; this
 wins for that row. Nothing records auto-vs-manual — after commit a value is just a value, edited
-by hand thereafter.
+by hand thereafter. Type/category/skip overrides never flip the signed amount.
 
 ## 5. Learning loop (make a rule)
 
@@ -61,20 +69,24 @@ When the user categorizes a row no rule covered, the app offers **"make a rule f
 modal that:
 
 - pre-fills `pattern` with the normalized description; the user trims it to the stable token
-  (e.g. `k-market`); a **Rule set** dropdown selects Income, Expense, or global Skip. Income and
-  Expense show a category dropdown limited to known categories in that pool; Skip has no category;
+  (e.g. `k-market`); an **Assign type** dropdown selects the outcome the rule assigns: Income, Expense,
+  or Skip. This is not a matching filter. Income and Expense show a category dropdown limited to
+  known categories in that pool; Skip has no category;
 - shows how many **staged** rows and selected-year committed rows the pattern would match, for
   awareness of over-broad patterns;
-- offers two explicit actions: **Apply to all staged** applies to staged rows only; **Save rule &
-  apply** saves the rule for future imports and applies it to staged rows.
+- offers two explicit actions: **Apply to all staged** applies the selected outcome to staged rows
+  only; **Save rule & apply** saves the rule for future imports and applies it to staged rows.
 
-The count uses the same type scope, normalization, and substring predicate as applying the selected
-rule to staged rows. Skip rules count matches of either type. An empty normalized pattern matches no
-rows.
+The counts and apply-to-staged actions use the same normalization and substring predicate as rule
+matching, but are **description-global**: they have no current-type, amount-sign, or selected target
+type filter. Every description match in those scopes is counted, and every matching staged row receives
+the selected outcome — income/expense sets both type and category, while skip sets `type=skip` and
+clears category.
+An empty normalized pattern matches no rows.
 
-Rules are never created silently. Saved rules do not retroactively re-run over committed rows;
-committed rows are updated inline or by search/date-scoped category assignment in **Bulk edit**
-(`07-ux.md`).
+Rules are never created silently. Saved rules do not retroactively re-run over committed rows, and
+rule saves/deletes do not themselves change committed transactions. Committed rows are updated inline
+or by search/date-scoped category assignment in **Bulk edit** (`07-ux.md`).
 
 The Rules screen is for reviewing and deleting saved rules, not editing or creating them
 (`07-ux.md`). To change a rule, delete it and make a replacement from a transaction or staged row.
@@ -87,5 +99,6 @@ category there before targeting it from this dialog.
 ## 6. When rules run
 
 Saved rules run **at import**, on staged rows only. The explicit make-a-rule action can also apply
-its selected rule to staged rows immediately, as described above. There is no bulk re-run of saved
-rules over stored data; mass changes to stored rows use **Bulk edit** (`07-ux.md`).
+its selected rule to all description-matching staged rows immediately, as described above. There is
+no bulk re-run of saved rules over stored data; mass changes to stored rows use **Bulk edit**
+(`07-ux.md`).

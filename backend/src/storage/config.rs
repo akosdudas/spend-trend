@@ -1,4 +1,4 @@
-use crate::domain::profile::{BankProfile, CategoryRule};
+use crate::domain::profile::{validate_rules, BankProfile, CategoryRule};
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 use std::{
@@ -64,7 +64,10 @@ fn parse_rules(mut value: Value) -> Result<Vec<CategoryRule>, String> {
             object.retain(|key, _| !key.starts_with('_'));
         }
     }
-    serde_json::from_value(value).map_err(|error| error.to_string())
+    let rules: Vec<CategoryRule> =
+        serde_json::from_value(value).map_err(|error| error.to_string())?;
+    validate_rules(&rules)?;
+    Ok(rules)
 }
 
 // Keep the exact file bytes as a revision so edits made by hand or another app workflow cannot be
@@ -104,6 +107,7 @@ pub fn save_rules_if_revision(
     expected_revision: &str,
     rules: &[CategoryRule],
 ) -> Result<String, String> {
+    validate_rules(rules)?;
     let (_, current_revision) = load_rules_snapshot(home, true)?;
     if current_revision != expected_revision {
         return Err("Categorization rules changed on disk since they were loaded. Nothing was saved; restart the app to load the current rules, then try again.".into());
@@ -114,48 +118,32 @@ pub fn save_rules_if_revision(
     String::from_utf8(bytes).map_err(|error| error.to_string())
 }
 
-// Delete by the displayed global-list index. Removing from the JSON value, rather than
-// reserializing typed rules, keeps comments/extra keys on the remaining hand-edited entries.
+// Delete by the displayed global-list index and rewrite the same named-field format as other saves.
 pub fn delete_rule_if_revision(
     home: &Path,
     expected_revision: &str,
     index: usize,
 ) -> Result<(Vec<CategoryRule>, String), String> {
-    let path = config_path(home, "rules.json");
-    let loaded = super::atomic::read(&path, |bytes| {
-        let value: Value = serde_json::from_slice(bytes).map_err(|error| error.to_string())?;
-        let rules =
-            parse_rules(value.clone()).map_err(|error| format!("Invalid rules: {error}"))?;
-        Ok((value, rules, bytes.to_vec()))
-    })?;
-    let Some((mut value, mut rules, raw)) = loaded else {
-        if expected_revision.is_empty() {
-            return Err("The selected rule no longer exists. Restart the app to load the current rules.".into());
-        }
-        return Err("Categorization rules changed on disk since they were loaded. Nothing was deleted; restart the app to load the current rules, then try again.".into());
-    };
-    let current_revision = String::from_utf8(raw)
-        .map_err(|error| format!("{}: Invalid rules: {error}", path.display()))?;
+    let (mut rules, current_revision) = load_rules_snapshot(home, true)?;
     if current_revision != expected_revision {
         return Err("Categorization rules changed on disk since they were loaded. Nothing was deleted; restart the app to load the current rules, then try again.".into());
     }
     if index >= rules.len() {
-        return Err("The selected rule no longer exists. Restart the app to load the current rules.".into());
+        return Err(
+            "The selected rule no longer exists. Restart the app to load the current rules.".into(),
+        );
     }
     rules.remove(index);
-    value
-        .as_array_mut()
-        .ok_or("Rules must be a JSON array")?
-        .remove(index);
-    let mut bytes = serde_json::to_vec_pretty(&value).map_err(|error| error.to_string())?;
+    let mut bytes = serde_json::to_vec_pretty(&rules).map_err(|error| error.to_string())?;
     bytes.push(b'\n');
-    super::atomic::write(&path, &bytes)?;
+    super::atomic::write(&config_path(home, "rules.json"), &bytes)?;
     let revision = String::from_utf8(bytes).map_err(|error| error.to_string())?;
     Ok((rules, revision))
 }
 
 #[cfg(test)]
 pub fn save_rules(home: &Path, rules: &[CategoryRule]) -> Result<(), String> {
+    validate_rules(rules)?;
     write_json(
         home,
         "rules.json",
@@ -233,7 +221,7 @@ pub fn save_settings(home: &Path, settings: &Value) -> Result<(), String> {
 mod tests {
     use super::{
         delete_rule_if_revision, load_profiles, load_rules, load_rules_snapshot, save_profiles,
-        write_json,
+        save_rules_if_revision, write_json,
     };
     use crate::domain::profile::{BankProfile, CategoryRule};
     use serde_json::json;
@@ -296,7 +284,55 @@ mod tests {
     }
 
     #[test]
-    fn deletion_removes_only_the_selected_duplicate_and_keeps_the_remaining_order_and_comments() {
+    fn rule_save_preserves_every_rule_and_order_but_keeps_only_named_fields() {
+        let temp = tempfile::tempdir().unwrap();
+        write_json(
+            temp.path(),
+            "rules.json",
+            &json!([
+                {"_note":"expense", "pattern":"market", "type":"expense", "category":"food", "extra":true},
+                {"pattern":"salary", "type":"income", "category":"pay"},
+                {"pattern":"transfer", "type":"skip", "category":null}
+            ]),
+        )
+        .unwrap();
+        let path = temp.path().join("config/rules.json");
+        let original = std::fs::read(&path).unwrap();
+        let (rules, revision) = load_rules_snapshot(temp.path(), true).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+
+        save_rules_if_revision(temp.path(), &revision, &rules).unwrap();
+
+        let saved: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(temp.path().join("config/rules.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            saved,
+            json!([
+                {"pattern":"market", "type":"expense", "category":"food"},
+                {"pattern":"salary", "type":"income", "category":"pay"},
+                {"pattern":"transfer", "type":"skip", "category":null}
+            ])
+        );
+        assert_eq!(load_rules(temp.path(), true).unwrap(), rules);
+    }
+
+    #[test]
+    fn invalid_rule_type_is_rejected_when_loading() {
+        let temp = tempfile::tempdir().unwrap();
+        write_json(
+            temp.path(),
+            "rules.json",
+            &json!([{"pattern":"market", "type":"refund", "category":"food"}]),
+        )
+        .unwrap();
+        let error = load_rules(temp.path(), true).unwrap_err();
+        assert!(error.contains("invalid type \"refund\""));
+    }
+
+    #[test]
+    fn deletion_removes_only_the_selected_duplicate_and_rewrites_named_fields_in_order() {
         let temp = tempfile::tempdir().unwrap();
         write_json(
             temp.path(),
@@ -332,9 +368,13 @@ mod tests {
             &std::fs::read_to_string(temp.path().join("config/rules.json")).unwrap(),
         )
         .unwrap();
-        assert_eq!(saved[0]["_note"], "first duplicate");
-        assert!(saved[1].get("_note").is_none());
-        assert_eq!(saved[1]["pattern"], "later");
+        assert_eq!(
+            saved,
+            json!([
+                {"pattern":"market", "type":"expense", "category":"food"},
+                {"pattern":"later", "type":"income", "category":"salary"}
+            ])
+        );
     }
 
     #[test]

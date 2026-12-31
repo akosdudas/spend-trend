@@ -177,10 +177,10 @@ pub fn rename_category(
         return Err("A category name cannot be empty.".into());
     }
     if from == to {
-        return Ok(crate::application::config::RuleSet {
-            rules: base_rules.to_vec(),
-            revision: base_rules_revision.to_string(),
-        });
+        return Ok(crate::application::config::RuleSet::new(
+            base_rules.to_vec(),
+            base_rules_revision.to_string(),
+        ));
     }
     let mut rows = year_storage::load_transactions(home, year)?;
     if by_date(rows.clone()) != by_date(base_rows.to_vec()) {
@@ -225,7 +225,7 @@ pub fn rename_category(
     }
     year_storage::save_groups(home, year, &mapped)?;
     year_storage::save_transactions(home, year, &rows)?;
-    Ok(crate::application::config::RuleSet { rules, revision })
+    Ok(crate::application::config::RuleSet::new(rules, revision))
 }
 
 pub fn load_summary(

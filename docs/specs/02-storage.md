@@ -45,6 +45,13 @@ repo (resolution in `08-tech-stack.md`). The repo ships no config or data.
   `builtIn: "spending-by-category"`; it is omitted from the user's saved-view list.
 - No staging, archive, or backup directories.
 
+**`config/rules.json`** remains a top-level JSON array of objects with only the named fields
+`pattern`, `type`, and `category` (`01-domain-model.md`). `type` is validated as `income`, `expense`,
+or `skip`; an invalid hand edit is an error and is never applied to transactions. Loading does not
+migrate the file. A rule save or delete may rewrite the whole array using only those fields, dropping
+comments and unknown keys; the rule-file write itself does not change committed transactions or
+deactivate other rules.
+
 **`config/groups.json`** is a JSON array of distinct, nonblank global group names, for example
 `["Housing", "Trips"]`. Names remain available even when no year uses them. On load the available
 set also includes every group name found in the existing year maps, including locked and legacy

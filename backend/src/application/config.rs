@@ -14,6 +14,19 @@ use std::path::Path;
 pub struct RuleSet {
     pub rules: Vec<CategoryRule>,
     pub revision: String,
+    #[serde(default)]
+    pub conflicting_patterns: Vec<String>,
+}
+
+impl RuleSet {
+    pub fn new(rules: Vec<CategoryRule>, revision: String) -> Self {
+        let conflicting_patterns = rules::conflicting_patterns(&rules);
+        Self {
+            rules,
+            revision,
+            conflicting_patterns,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -64,16 +77,13 @@ pub fn apply_rule_to_staged(
     }
     Ok(ApplyRuleResult {
         rows: updated_rows,
-        rule_set: RuleSet {
-            rules: existing,
-            revision,
-        },
+        rule_set: RuleSet::new(existing, revision),
     })
 }
 
 pub fn load_rule_set(home: &Path) -> Result<RuleSet, String> {
     let (rules, revision) = config_storage::load_rules_snapshot(home, true)?;
-    Ok(RuleSet { rules, revision })
+    Ok(RuleSet::new(rules, revision))
 }
 
 pub fn save_rule_set(
@@ -82,29 +92,25 @@ pub fn save_rule_set(
     expected_revision: &str,
 ) -> Result<RuleSet, String> {
     let revision = config_storage::save_rules_if_revision(home, expected_revision, rules)?;
-    Ok(RuleSet {
-        rules: rules.to_vec(),
-        revision,
-    })
+    Ok(RuleSet::new(rules.to_vec(), revision))
 }
 
 pub fn delete_rule(home: &Path, index: usize, expected_revision: &str) -> Result<RuleSet, String> {
     let (rules, revision) =
         config_storage::delete_rule_if_revision(home, expected_revision, index)?;
-    Ok(RuleSet { rules, revision })
+    Ok(RuleSet::new(rules, revision))
 }
 
 pub fn count_rule_matches(
     home: &Path,
     year: i32,
     pattern: &str,
-    kind: &str,
     staged: &[Transaction],
 ) -> Result<RuleMatchCounts, String> {
     let committed = year_storage::load_transactions(home, year)?;
     Ok(RuleMatchCounts {
-        staged: rules::count_matches(pattern, kind, staged),
-        committed: rules::count_matches(pattern, kind, &committed),
+        staged: rules::count_matches(pattern, staged),
+        committed: rules::count_matches(pattern, &committed),
     })
 }
 
@@ -245,7 +251,6 @@ mod tests {
             temp.path(),
             2025,
             " card payment ",
-            "skip",
             &[row("CARD payment", "skip")],
         )
         .unwrap();
@@ -254,12 +259,41 @@ mod tests {
     }
 
     #[test]
+    fn rule_set_exposes_conflicts_with_the_camel_case_wire_name() {
+        let temp = tempfile::tempdir().unwrap();
+        config::save_rules(
+            temp.path(),
+            &[
+                CategoryRule {
+                    pattern: " Market ".into(),
+                    kind: "expense".into(),
+                    category: Some("food".into()),
+                },
+                CategoryRule {
+                    pattern: "market".into(),
+                    kind: "income".into(),
+                    category: Some("refund".into()),
+                },
+            ],
+        )
+        .unwrap();
+
+        let set = load_rule_set(temp.path()).unwrap();
+        assert_eq!(set.conflicting_patterns, vec!["market"]);
+        let json = serde_json::to_value(set).unwrap();
+        assert_eq!(json["conflictingPatterns"], serde_json::json!(["market"]));
+        assert!(json.get("conflicting_patterns").is_none());
+    }
+
+    #[test]
     fn make_a_rule_persists_with_revision_and_applies_it_to_staged_rows() {
         let temp = tempfile::tempdir().unwrap();
         let initial = load_rule_set(temp.path()).unwrap();
+        let mut chargeback = row("Market chargeback", "income");
+        chargeback.amount = "20".into();
         let result = apply_rule_to_staged(
             temp.path(),
-            &[row("Market purchase", "expense")],
+            &[row("Market purchase", "expense"), chargeback],
             " Market ",
             "expense",
             Some("food".into()),
@@ -267,7 +301,9 @@ mod tests {
             &initial.revision,
         )
         .unwrap();
-        assert_eq!(result.rows[0].category, "food");
+        assert!(result.rows.iter().all(|row| row.kind == "expense"));
+        assert!(result.rows.iter().all(|row| row.category == "food"));
+        assert_eq!(result.rows[1].amount, "20");
         assert_eq!(result.rule_set.rules.len(), 1);
         assert_eq!(result.rule_set.rules[0].pattern, "market");
         assert_ne!(result.rule_set.revision, initial.revision);

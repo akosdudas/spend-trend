@@ -65,6 +65,7 @@ export function useWorkspace() {
   const [profiles, setProfiles] = useState<BankProfile[]>([]);
   const [rules, setRules] = useState<CategoryRule[]>([]);
   const [rulesRevision, setRulesRevision] = useState('');
+  const [ruleConflicts, setRuleConflicts] = useState<string[]>([]);
   const [groups, setGroups] = useState<GroupView>(emptyGroups);
   const [globalGroups, setGlobalGroups] = useState<GroupCatalog>(emptyGroupCatalog);
   const [views, setViews] = useState<SavedView[]>([]);
@@ -120,6 +121,7 @@ export function useWorkspace() {
         setRows([]);
         setRules([]);
         setRulesRevision('');
+        setRuleConflicts([]);
         setViews([]);
         setDashboardSpending([]);
         setDashboardView(defaultDashboardView);
@@ -139,6 +141,7 @@ export function useWorkspace() {
       setProfiles(nextProfiles);
       setRules(nextRuleSet.rules);
       setRulesRevision(nextRuleSet.revision);
+      setRuleConflicts(nextRuleSet.conflictingPatterns);
       setViews(nextViews);
       setDashboardView(nextDashboardView);
       const options = await api.analysisFilterOptions();
@@ -285,20 +288,22 @@ export function useWorkspace() {
       setStaged(result.rows);
       setRules(result.ruleSet.rules);
       setRulesRevision(result.ruleSet.revision);
+      setRuleConflicts(result.ruleSet.conflictingPatterns);
       return true;
     } catch (cause) {
       try {
         const current = await api.rules();
         setRules(current.rules);
         setRulesRevision(current.revision);
+        setRuleConflicts(current.conflictingPatterns);
       } catch { /* Keep the original make-a-rule error visible. */ }
       setError(errorText(cause));
       return false;
     }
   };
 
-  const countRuleMatches = useCallback((pattern: string, type: CategoryRule['type']) =>
-    api.countRuleMatches(year, pattern, type, staged), [year, staged]);
+  const countRuleMatches = useCallback((pattern: string) =>
+    api.countRuleMatches(year, pattern, staged), [year, staged]);
 
   const suggestRulePattern = useCallback((description: string) =>
     api.rulePatternSuggestion(description), []);
@@ -388,6 +393,7 @@ export function useWorkspace() {
       );
       setRules(nextRuleSet.rules);
       setRulesRevision(nextRuleSet.revision);
+      setRuleConflicts(nextRuleSet.conflictingPatterns);
       await loadRows(year);
       await loadGroups(year);
     } catch (cause) {
@@ -397,6 +403,7 @@ export function useWorkspace() {
         const current = await api.rules();
         setRules(current.rules);
         setRulesRevision(current.revision);
+        setRuleConflicts(current.conflictingPatterns);
       } catch { /* Keep the original category-rename error visible. */ }
       setError(errorText(cause));
     }
@@ -409,6 +416,7 @@ export function useWorkspace() {
       const next = await api.deleteRule(index, expectedRevision);
       setRules(next.rules);
       setRulesRevision(next.revision);
+      setRuleConflicts(next.conflictingPatterns);
       return true;
     } catch (cause) {
       setError(errorText(cause));
@@ -525,7 +533,7 @@ export function useWorkspace() {
   );
 
   return {
-    info, years, year, locked, legacy, rows, staged, parseErrors, profiles, rules, rulesRevision, groups, globalGroups, views, editingViewIndex, editingDashboardView,
+    info, years, year, locked, legacy, rows, staged, parseErrors, profiles, rules, rulesRevision, ruleConflicts, groups, globalGroups, views, editingViewIndex, editingDashboardView,
     analysis, dashboardSpending, dashboardView, analysisFilters, analysisFilterOptions, groupBy, chartType, busy, error, notice, needsAttention,
     setYear, setRows, setStaged, setParseErrors, setProfiles, setGroups,
     setViews, setGroupBy, setAnalysisFilters, setAnalysisFilterOptions, setChartType, setEditingViewIndex, setEditingDashboardView, setError, setNotice,
