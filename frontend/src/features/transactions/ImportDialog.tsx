@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import type { BankProfile, ImportDuplicateMatch, ImportPreview, Transaction } from '../../types';
+import type { BankProfile, ImportDuplicateMatch, ImportPreview, ImportStageFile, CommittedTransaction } from '../../types';
 
 type Status = 'detecting' | 'choose' | 'parsing' | 'ready' | 'failed';
 
@@ -22,10 +22,11 @@ export function ImportDialog({ profiles, chooseFiles, previewPath, suggestProfil
   chooseFiles: () => Promise<string[]>;
   previewPath: (path: string, profile: string) => Promise<ImportPreview>;
   suggestProfile: (path: string) => Promise<string | null>;
-  onStage: (files: Array<{ name: string; preview: ImportPreview }>) => void;
+  onStage: (files: ImportStageFile[]) => Promise<void>;
   onCancel: () => void;
 }) {
   const [entries, setEntries] = useState<Entry[]>([]);
+  const [staging, setStaging] = useState(false);
   const nextId = useRef(0);
   const active = useRef(new Set<number>());
   // The profile each file is currently waiting on; a slower parse for an old choice is ignored.
@@ -92,14 +93,23 @@ export function ImportDialog({ profiles, chooseFiles, previewPath, suggestProfil
   const stagedRows = readyFiles.reduce(
     (total, file) => total + file.preview.rows.filter(row => row.type !== 'skip').length, 0,
   );
-  const canStage = entries.length > 0 && !pending && readyFiles.length > 0;
+  const canStage = entries.length > 0 && !pending && !staging && readyFiles.length > 0;
+  const stage = async () => {
+    if (!canStage) return;
+    setStaging(true);
+    try {
+      await onStage(readyFiles);
+    } finally {
+      setStaging(false);
+    }
+  };
 
   return <div className="modal-backdrop" role="presentation">
     <section className="panel modal-panel wide" role="dialog" aria-modal="true" aria-labelledby="import-title">
       <h2 id="import-title">Import bank files</h2>
       <p>Profiles are suggested when saved profile columns uniquely match a file's headers. Confirm or change each choice; rows are staged for review and written only when you commit.</p>
       <div className="inline-actions">
-        <button className="button secondary" onClick={() => void addFiles()}>Choose files…</button>
+        <button className="button secondary" disabled={staging} onClick={() => void addFiles()}>Choose files…</button>
         {profiles.length === 0 && <span className="muted">No bank profiles yet. Add one in Settings.</span>}
       </div>
       {entries.map(entry => <div className="import-file" key={entry.id}>
@@ -121,8 +131,8 @@ export function ImportDialog({ profiles, chooseFiles, previewPath, suggestProfil
       <div className="form-footer">
         <span>{readyFiles.length > 0 ? `${stagedRows} rows will be staged` : 'Nothing staged yet'}</span>
         <div className="inline-actions">
-          <button className="button secondary" onClick={onCancel}>Cancel</button>
-          <button className="button primary" disabled={!canStage} onClick={() => onStage(readyFiles)}>Stage {stagedRows} rows</button>
+          <button className="button secondary" disabled={staging} onClick={onCancel}>Cancel</button>
+          <button className="button primary" disabled={!canStage} onClick={() => void stage()}>{staging ? 'Staging…' : `Stage ${stagedRows} rows`}</button>
         </div>
       </div>
     </section>
@@ -160,6 +170,6 @@ function DuplicateWarning({ year, matches }: { year: number; matches: ImportDupl
   </div>;
 }
 
-function transactionText(row: Transaction) {
+function transactionText(row: CommittedTransaction) {
   return `${row.date} · ${row.amount} ${row.currency} · ${row.rawDescription || '(blank description)'}`;
 }

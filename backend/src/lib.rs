@@ -40,6 +40,7 @@ pub fn run() {
             commands::config::save_settings,
             commands::import::import_csv,
             commands::import::import_csv_file,
+            commands::import::detect_opposite_pairs,
             commands::import::suggest_import_profile,
             commands::import::choose_import_files,
             commands::import::commit_rows,

@@ -2,8 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, errorText } from '../api';
 import type {
   AnalysisFilterOptions, AnalysisFilters, AnalysisRow, AppInfo, BankProfile, CategoryRule, GroupCatalog, GroupView, ImportPreview,
-  BulkConversionPreview, BulkEditOperation, ParseError, SavedView, StagedTransaction, Transaction, YearInfo,
+  AppSettings, BulkConversionPreview, BulkEditOperation, ImportStageFile, ParseError, SavedView,
+  StagedTransaction, CommittedTransaction, YearInfo,
 } from '../types';
+import { toCommittedTransactions } from '../utils/transactionConversion.ts';
 
 export type ChartType = NonNullable<SavedView['chart']>;
 
@@ -23,10 +25,6 @@ const defaultDashboardView: SavedView = {
   measure: 'sum', filters: { type: ['expense'] }, builtIn: 'spending-by-category',
 };
 const analysisFilterFields = ['year', 'type', 'category', 'group', 'merchant', 'currency'] as const;
-
-function withoutSourceDetails(rows: readonly StagedTransaction[]): Transaction[] {
-  return rows.map(({ sourceDetails: _sourceDetails, ...row }) => row);
-}
 
 function parseAnalysisFilters(value: unknown): AnalysisFilters {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
@@ -65,10 +63,11 @@ export function useWorkspace() {
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [years, setYears] = useState<YearInfo[]>([]);
   const [year, setYear] = useState(new Date().getFullYear());
-  const [rows, setRows] = useState<Transaction[]>([]);
+  const [rows, setRows] = useState<CommittedTransaction[]>([]);
   const [staged, setStaged] = useState<StagedTransaction[]>([]);
   const [parseErrors, setParseErrors] = useState<ParseError[]>([]);
   const [profiles, setProfiles] = useState<BankProfile[]>([]);
+  const [settings, setSettings] = useState<AppSettings>({});
   const [rules, setRules] = useState<CategoryRule[]>([]);
   const [rulesRevision, setRulesRevision] = useState('');
   const [ruleConflicts, setRuleConflicts] = useState<string[]>([]);
@@ -95,13 +94,13 @@ export function useWorkspace() {
   const analysisFiltersRef = useRef(analysisFilters);
   analysisFiltersRef.current = analysisFilters;
   // The rows as last read from or written to disk; the backend refuses to overwrite anything else.
-  const savedRows = useRef<Transaction[]>([]);
+  const savedRows = useRef<CommittedTransaction[]>([]);
   const saveQueue = useRef(Promise.resolve());
   const saveGeneration = useRef(0);
 
   const loadRows = useCallback(async (selectedYear: number) => {
     await saveQueue.current;
-    let loaded: Transaction[] = [];
+    let loaded: CommittedTransaction[] = [];
     try {
       loaded = await api.loadYear(selectedYear);
     } finally {
@@ -125,6 +124,7 @@ export function useWorkspace() {
         setInfo(appInfo);
         setYears([]);
         setRows([]);
+        setSettings({});
         setRules([]);
         setRulesRevision('');
         setRuleConflicts([]);
@@ -190,7 +190,7 @@ export function useWorkspace() {
     }
   };
 
-  const persistRows = (next: Transaction[]): Promise<boolean> => {
+  const persistRows = (next: CommittedTransaction[]): Promise<boolean> => {
     setRows(next);
     setError('');
     const targetYear = year;
@@ -224,11 +224,11 @@ export function useWorkspace() {
     return saveQueue.current.then(() => saved);
   };
 
-  const updateRow = (index: number, patch: Partial<Transaction>) => {
+  const updateRow = (index: number, patch: Partial<CommittedTransaction>) => {
     setRows(current => current.map((row, rowIndex) => rowIndex === index ? { ...row, ...patch } : row));
   };
 
-  const updateStagedRow = (index: number, patch: Partial<Transaction>) => {
+  const updateStagedRow = (index: number, patch: Partial<CommittedTransaction>) => {
     setStaged(current => current.map((row, rowIndex) => rowIndex === index ? { ...row, ...patch } : row));
   };
 
@@ -241,16 +241,34 @@ export function useWorkspace() {
   const suggestImportProfile = (path: string): Promise<string | null> =>
     api.suggestImportProfile(path);
 
-  const stageImports = (files: Array<{ name: string; preview: ImportPreview }>) => {
-    const added = files.flatMap(({ preview }) => preview.rows.map((row, index) => {
-      const sourceDetails = (preview.sourceColumns[index] ?? []).filter(column =>
-        !preview.parsedColumns.includes(column.name) && column.value.trim() !== '');
-      return sourceDetails.length ? { ...row, sourceDetails } : row;
-    }));
-    const problems = files.flatMap(({ name, preview }) =>
-      preview.errors.map(issue => ({ ...issue, message: `${name}: ${issue.message}` })));
-    setStaged(current => [...current, ...added]);
-    setParseErrors(current => [...current, ...problems]);
+  const stageImports = async (files: ImportStageFile[]): Promise<boolean> => {
+    setBusy(true);
+    setError('');
+    try {
+      const added: StagedTransaction[] = files.flatMap(({ preview }) => preview.rows);
+      const detected = await api.detectOppositePairs(added);
+      const rows = detected.rows.map((row, index) => {
+        const oppositePair = detected.pairRecords[index];
+        return {
+          ...added[index],
+          ...row,
+          ...(oppositePair ? { oppositePair } : {}),
+        };
+      });
+      const problems = files.flatMap(({ name, preview }) =>
+        preview.errors.map(issue => ({ ...issue, message: `${name}: ${issue.message}` })));
+      setStaged(current => [...current, ...rows]);
+      setParseErrors(current => [...current, ...problems]);
+      if (detected.pairs > 0) {
+        setNotice(`Marked ${detected.pairs * 2} rows as Skip in ${detected.pairs} possible opposite pair${detected.pairs === 1 ? '' : 's'}. Review them in Staged before committing.`);
+      }
+      return true;
+    } catch (cause) {
+      setError(errorText(cause));
+      return false;
+    } finally {
+      setBusy(false);
+    }
   };
 
   const testBankProfile = (profile: BankProfile, bytes: number[]): Promise<ImportPreview> =>
@@ -269,11 +287,40 @@ export function useWorkspace() {
     }
   };
 
+  const loadSettings = useCallback(async (): Promise<boolean> => {
+    setBusy(true);
+    setError('');
+    try {
+      setSettings(await api.settings());
+      return true;
+    } catch (cause) {
+      setError(errorText(cause));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+
+  const saveSettings = async (nextSettings: AppSettings): Promise<boolean> => {
+    setBusy(true);
+    setError('');
+    try {
+      await api.saveSettings(nextSettings);
+      setSettings(nextSettings);
+      return true;
+    } catch (cause) {
+      setError(errorText(cause));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const commitStaged = async () => {
     setBusy(true);
     setError('');
     try {
-      await api.commitRows(withoutSourceDetails(staged));
+      await api.commitRows(toCommittedTransactions(staged));
       setStaged([]);
       setParseErrors([]);
       await refresh(year);
@@ -293,11 +340,9 @@ export function useWorkspace() {
         rule.category ?? null,
         saveRule,
         rulesRevision,
-        withoutSourceDetails(staged),
+        staged,
       );
-      setStaged(result.rows.map((row, index) => staged[index]?.sourceDetails?.length
-        ? { ...row, sourceDetails: staged[index].sourceDetails }
-        : row));
+      setStaged(result.rows.map((row, index) => ({ ...staged[index], ...row })));
       setRules(result.ruleSet.rules);
       setRulesRevision(result.ruleSet.revision);
       setRuleConflicts(result.ruleSet.conflictingPatterns);
@@ -315,7 +360,7 @@ export function useWorkspace() {
   };
 
   const countRuleMatches = useCallback((pattern: string) =>
-    api.countRuleMatches(year, pattern, withoutSourceDetails(staged)), [year, staged]);
+    api.countRuleMatches(year, pattern, staged), [year, staged]);
 
   const suggestRulePattern = useCallback((description: string) =>
     api.rulePatternSuggestion(description), []);
@@ -342,11 +387,11 @@ export function useWorkspace() {
   const previewSplitAmount = useCallback((originalAmount: string, splitAmount: string) =>
     api.previewSplitAmount(originalAmount, splitAmount), []);
 
-  const previewBulkConversion = useCallback((conversionRows: Transaction[], sourceCurrency: string, targetCurrency: string, rate: string, direction: 'multiply' | 'divide', keepOriginalInNotes: boolean): Promise<BulkConversionPreview[]> =>
-    api.previewBulkConversion(withoutSourceDetails(conversionRows), sourceCurrency, targetCurrency, rate, direction, keepOriginalInNotes), []);
+  const previewBulkConversion = useCallback((conversionRows: CommittedTransaction[], sourceCurrency: string, targetCurrency: string, rate: string, direction: 'multiply' | 'divide', keepOriginalInNotes: boolean): Promise<BulkConversionPreview[]> =>
+    api.previewBulkConversion(conversionRows, sourceCurrency, targetCurrency, rate, direction, keepOriginalInNotes), []);
 
-  const applyBulkEdit = useCallback((sourceRows: Transaction[], indexes: number[], operation: BulkEditOperation): Promise<Transaction[]> =>
-    api.applyBulkEdit(withoutSourceDetails(sourceRows), indexes, operation), []);
+  const applyBulkEdit = useCallback((sourceRows: CommittedTransaction[], indexes: number[], operation: BulkEditOperation): Promise<CommittedTransaction[]> =>
+    api.applyBulkEdit(sourceRows, indexes, operation), []);
 
   // Groups tab: edits here write straight to the year's map.
   const assignGroup = async (category: string, group: string) => {
@@ -558,12 +603,12 @@ export function useWorkspace() {
   );
 
   return {
-    info, years, year, locked, legacy, rows, staged, parseErrors, profiles, rules, rulesRevision, ruleConflicts, groups, globalGroups, views, editingViewIndex, editingDashboardView,
+    info, years, year, locked, legacy, rows, staged, parseErrors, profiles, settings, rules, rulesRevision, ruleConflicts, groups, globalGroups, views, editingViewIndex, editingDashboardView,
     analysis, dashboardSpending, dashboardView, analysisFilters, analysisFilterOptions, groupBy, chartType, busy, error, notice, needsAttention,
     setYear, setRows, setStaged, setParseErrors, setProfiles, setGroups,
     setViews, setGroupBy, setAnalysisFilters, setAnalysisFilterOptions, setChartType, setEditingViewIndex, setEditingDashboardView, setError, setNotice,
     refresh, runAnalysis, selectYear, persistRows, updateRow, updateStagedRow, previewImport, previewImportPath, suggestImportProfile, chooseImportFiles: api.chooseImportFiles, stageImports,
-    testBankProfile, saveProfiles, commitStaged, applyRule, countRuleMatches, suggestRulePattern, splitRow, previewSplitAmount, previewBulkConversion, applyBulkEdit,
+    testBankProfile, saveProfiles, loadSettings, saveSettings, commitStaged, applyRule, countRuleMatches, suggestRulePattern, splitRow, previewSplitAmount, previewBulkConversion, applyBulkEdit,
     assignGroup, addCategory, removeCategory, copyPreviousCategories, renameCategory, deleteRule, saveGlobalGroups, saveView, saveDashboardView, lockYear, unlockYear, addNextYear,
   };
 }

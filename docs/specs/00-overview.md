@@ -26,6 +26,8 @@ month-over-month and year-over-year, including spending versus income over multi
 - **Automatically categorize** transactions by matching normalized description text (case-insensitive
  substring, longest normalized pattern wins). Rules assign type and category, or skip; amount sign
  is only the no-match type default. Manual override remains per row.
+- **Skip opposite pairs by default** (with an opt-out) when both rows are staged together, using
+  exact opposite amounts and currency with a three-day date window. Skipped rows are never stored.
 - Store recent data at **transaction level** (editable) and past data as **annual category sums** (hand-written).
 - Provide **monthly and yearly** views per category and group, with month-over-month and
  year-over-year comparison.

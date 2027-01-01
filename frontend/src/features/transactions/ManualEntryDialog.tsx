@@ -1,10 +1,10 @@
 import { useState } from 'react';
-import type { Transaction } from '../../types';
+import type { CommittedTransaction } from '../../types';
 import { normalizeTypedAmount } from './amountInput';
 import { LongDateInput } from '../../components/LongDateInput';
 import { typeChangePatch } from './categoryOptions';
 
-function blankTransaction(year: number): Transaction {
+function blankTransaction(year: number): CommittedTransaction {
   const today = new Date().toISOString().slice(0, 10);
   return {
     date: today.startsWith(`${year}-`) ? today : `${year}-01-01`,
@@ -21,10 +21,10 @@ export function ManualEntryDialog({ year, categories, onCancel, onSave }: {
   year: number;
   categories: Record<'income' | 'expense', string[]>;
   onCancel: () => void;
-  onSave: (transaction: Transaction) => void;
+  onSave: (transaction: CommittedTransaction) => void;
 }) {
   const [transaction, setTransaction] = useState(() => blankTransaction(year));
-  const update = (patch: Partial<Transaction>) => setTransaction(current => ({ ...current, ...patch }));
+  const update = (patch: Partial<CommittedTransaction>) => setTransaction(current => ({ ...current, ...patch }));
   const dateStart = `${year}-01-01`;
   const dateEnd = `${year}-12-31`;
   const valid = transaction.date >= dateStart && transaction.date <= dateEnd

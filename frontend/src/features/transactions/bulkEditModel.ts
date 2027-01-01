@@ -1,4 +1,4 @@
-import type { BulkEditOperation, SourceColumn, StagedTransaction, Transaction } from '../../types';
+import type { BulkEditOperation, StagedTransaction, CommittedTransaction } from '../../types';
 import { filterTransactionIndexes, type TransactionFilters } from './transactionFilters.ts';
 
 export type BulkEditMode = 'assign' | 'convert' | 'delete';
@@ -27,29 +27,23 @@ export function stagedBulkEditAvailability(rowCount: number, busy: boolean) {
 }
 
 export async function applyBulkEditInView(
-  rows: Array<Transaction & { sourceDetails?: SourceColumn[] }>,
+  rows: StagedTransaction[],
   indexes: number[],
   operation: BulkEditOperation,
   staged: boolean,
-  apply: (rows: Transaction[], indexes: number[], operation: BulkEditOperation) => Promise<Transaction[]>,
-  persist: (rows: Transaction[]) => Promise<boolean>,
+  apply: (rows: CommittedTransaction[], indexes: number[], operation: BulkEditOperation) => Promise<CommittedTransaction[]>,
+  persist: (rows: CommittedTransaction[]) => Promise<boolean>,
   setStaged: (rows: StagedTransaction[]) => void,
   setError: (message: string) => void,
 ): Promise<boolean> {
   try {
     const updated = await apply(rows, indexes, operation);
     if (staged) {
-      if (!rows.some(row => row.sourceDetails?.length)) {
-        setStaged(updated);
-        return true;
-      }
       const removed = new Set(indexes);
-      const sourceDetails = operation.type === 'delete'
-        ? rows.filter((_, index) => !removed.has(index)).map(row => row.sourceDetails)
-        : rows.map(row => row.sourceDetails);
-      setStaged(updated.map((row, index) => sourceDetails[index]?.length
-        ? { ...row, sourceDetails: sourceDetails[index] }
-        : row));
+      const original = operation.type === 'delete'
+        ? rows.filter((_, index) => !removed.has(index))
+        : rows;
+      setStaged(updated.map((row, index) => ({ ...original[index], ...row })));
       return true;
     }
     return await persist(updated);
@@ -64,7 +58,7 @@ export function seedBulkEditFilters(filters: TransactionFilters): TransactionFil
 }
 
 export function bulkCandidateIndexes(
-  rows: Transaction[],
+  rows: CommittedTransaction[],
   filters: TransactionFilters,
   mode: BulkEditMode,
   targetType: 'expense' | 'income',
@@ -78,7 +72,7 @@ export function bulkCandidateIndexes(
   });
 }
 
-export function currencyChoices(rows: Transaction[], filters: TransactionFilters): string[] {
+export function currencyChoices(rows: CommittedTransaction[], filters: TransactionFilters): string[] {
   return [...new Set(filterTransactionIndexes(rows, filters)
     .map(index => rows[index])
     .filter(row => row.type !== 'skip')

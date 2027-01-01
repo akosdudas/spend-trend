@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { CategoryRule, Transaction } from '../../types';
+import type { CategoryRule, CommittedTransaction } from '../../types';
 import type { Workspace } from '../../app/useWorkspace';
 import { CategoriesPanel } from './CategoriesPanel';
 import { ImportDialog } from './ImportDialog';
@@ -39,13 +39,13 @@ export function TransactionsScreen({ workspace }: {
   const [transactionSearch, setTransactionSearch] = useState('');
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
-  const [typeFilter, setTypeFilter] = useState<'all' | Transaction['type']>('all');
+  const [typeFilter, setTypeFilter] = useState<'all' | CommittedTransaction['type']>('all');
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [stagedAttentionOnly, setStagedAttentionOnly] = useState(false);
   const [stagedSearch, setStagedSearch] = useState('');
   const [stagedFromDate, setStagedFromDate] = useState('');
   const [stagedToDate, setStagedToDate] = useState('');
-  const [stagedTypeFilter, setStagedTypeFilter] = useState<'all' | Transaction['type']>('all');
+  const [stagedTypeFilter, setStagedTypeFilter] = useState<'all' | CommittedTransaction['type']>('all');
   const [stagedCategoryFilter, setStagedCategoryFilter] = useState('all');
   const [splitIndex, setSplitIndex] = useState<number | null>(null);
   const [addingTransaction, setAddingTransaction] = useState(false);
@@ -71,7 +71,7 @@ export function TransactionsScreen({ workspace }: {
   const categoryNames = sortAlphabetically([...new Set([...ruleCategories.expense, ...ruleCategories.income])]);
   const stagedCategoryNames = sortAlphabetically([...new Set([...categoryNames, ...staged.map(row => row.category).filter(Boolean)])]);
 
-  const makeRule = async (source: Transaction) => {
+  const makeRule = async (source: CommittedTransaction) => {
     try {
       const pattern = await workspace.suggestRulePattern(source.rawDescription);
       setRuleDialog({
@@ -280,7 +280,13 @@ export function TransactionsScreen({ workspace }: {
       chooseFiles={workspace.chooseImportFiles}
       previewPath={workspace.previewImportPath}
       suggestProfile={workspace.suggestImportProfile}
-      onStage={files => { workspace.stageImports(files); if (!staged.length) setStagedFilterEpoch(epoch => epoch + 1); setView('staged'); setImporting(false); }}
+      onStage={async files => {
+        const stagedSuccessfully = await workspace.stageImports(files);
+        if (!stagedSuccessfully) return;
+        if (!staged.length) setStagedFilterEpoch(epoch => epoch + 1);
+        setView('staged');
+        setImporting(false);
+      }}
       onCancel={() => setImporting(false)}
     />}
     {splitIndex !== null && <SplitDialog

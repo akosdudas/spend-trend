@@ -220,8 +220,8 @@ pub fn save_settings(home: &Path, settings: &Value) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        delete_rule_if_revision, load_profiles, load_rules, load_rules_snapshot, save_profiles,
-        save_rules_if_revision, write_json,
+        delete_rule_if_revision, load_profiles, load_rules, load_rules_snapshot, load_settings,
+        save_profiles, save_rules_if_revision, save_settings, write_json,
     };
     use crate::domain::profile::{BankProfile, CategoryRule};
     use serde_json::json;
@@ -406,5 +406,22 @@ mod tests {
             .unwrap_err()
             .contains("no longer exists"));
         assert!(!temp.path().join("config/rules.json").exists());
+    }
+
+    #[test]
+    fn settings_remain_pass_through_json_with_an_optional_pair_flag() {
+        let temp = tempfile::tempdir().unwrap();
+        let original = json!({"futureSetting": {"enabled": true}});
+        save_settings(temp.path(), &original).unwrap();
+        assert_eq!(load_settings(temp.path()).unwrap(), original);
+
+        let mut updated = original.clone();
+        updated["autoSkipOppositePairs"] = json!(true);
+        save_settings(temp.path(), &updated).unwrap();
+        assert_eq!(load_settings(temp.path()).unwrap(), updated);
+        assert_eq!(
+            load_settings(temp.path()).unwrap()["futureSetting"],
+            json!({"enabled": true})
+        );
     }
 }

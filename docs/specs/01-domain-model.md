@@ -199,3 +199,6 @@ period field; it aggregates by date like everything else. It comes primarily fro
   removed by hand) are never written.
 - **Rules run at import.** Nothing records auto-vs-manual; after a row is saved its type and category
   are just values, edited inline or in bulk thereafter (`07-ux.md`).
+- **Opposite-pair detection, enabled by default, also produces ordinary staged `skip` rows.** It runs
+  only across files in one Stage operation and reads no account or source identity. There is no `pair`
+  type or stored pair link; committed years and analysis are not changed (`03-import-and-profiles.md`).

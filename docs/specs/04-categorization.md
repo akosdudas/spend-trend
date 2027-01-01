@@ -103,3 +103,8 @@ Saved rules run **at import**, on staged rows only. The explicit make-a-rule act
 its selected rule to all description-matching staged rows immediately, as described above. There is
 no bulk re-run of saved rules over stored data; mass changes to stored rows use **Bulk edit**
 (`07-ux.md`).
+
+Opposite-pair detection is separate from description rules and is enabled by default. Unless
+disabled, it runs once after parsing all files in one Stage operation and marks both matched rows
+with the existing `skip` outcome. It creates no rule or pair entity and does not rerun after review
+edits or over committed rows (`03-import-and-profiles.md`).

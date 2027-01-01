@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { Transaction } from '../src/types.ts';
+import type { CommittedTransaction } from '../src/types.ts';
 import { filterTransactionIndexes } from '../src/features/transactions/transactionFilters.ts';
 import { removeFilterReviewIndexes, transactionFilterReview } from '../src/features/transactions/useStickyTransactionFilters.ts';
 
-const rows: Transaction[] = [
+const rows: CommittedTransaction[] = [
   { date: '2024-12-31', amount: '-12.50', currency: 'USD', type: 'expense', rawDescription: 'Market', category: 'Food', notes: 'weekly shop' },
   { date: '2025-01-02', amount: '100', currency: 'USD', type: 'income', rawDescription: 'Pay', category: 'Salary', notes: '' },
   { date: '2025-02-03', amount: '-8', currency: 'EUR', type: 'expense', rawDescription: 'Coffee', category: '', notes: '' },

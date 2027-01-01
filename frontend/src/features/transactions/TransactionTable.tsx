@@ -1,7 +1,8 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { flexRender, getCoreRowModel, useReactTable, type ColumnDef } from '@tanstack/react-table';
-import type { SourceColumn, Transaction } from '../../types';
+import type { SourceColumn, StagedTransaction, CommittedTransaction } from '../../types';
 import { typeChangePatch, type CategoryPools } from './categoryOptions';
 import { Empty } from '../../components/common';
 import { EditableDropdown } from '../../components/EditableDropdown';
@@ -9,9 +10,15 @@ import { normalizeTypedAmount } from './amountInput';
 import { formatDate } from '../../dateFormat';
 
 type NoteEditor = { index: number; value: string };
-type TransactionRow = Transaction & { sourceDetails?: SourceColumn[] };
+type TransactionRow = StagedTransaction;
 
-function SourceDetailsButton({ details }: { details: SourceColumn[] }) {
+function TooltipButton({ label, className, estimatedHeight, children, content }: {
+  label: string;
+  className: string;
+  estimatedHeight: number;
+  children: ReactNode;
+  content: ReactNode;
+}) {
   const id = useId();
   const buttonRef = useRef<HTMLButtonElement>(null);
   const closeTimer = useRef<number | undefined>(undefined);
@@ -22,7 +29,7 @@ function SourceDetailsButton({ details }: { details: SourceColumn[] }) {
     const rect = buttonRef.current?.getBoundingClientRect();
     if (!rect) return;
     const width = Math.min(280, window.innerWidth - 16);
-    const height = Math.min(280, details.length * 27 + 18);
+    const height = Math.min(280, estimatedHeight);
     setPosition({
       left: Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)),
       top: rect.bottom + height + 8 <= window.innerHeight
@@ -53,20 +60,20 @@ function SourceDetailsButton({ details }: { details: SourceColumn[] }) {
       document.removeEventListener('scroll', reposition, true);
       window.removeEventListener('resize', reposition);
     };
-  }, [visible, details.length]);
+  }, [visible, estimatedHeight]);
 
   return <>
     <button
       ref={buttonRef}
       type="button"
-      className="source-details-button"
-      aria-label="Show original CSV details"
+      className={className}
+      aria-label={label}
       aria-describedby={visible ? id : undefined}
       onMouseEnter={show}
       onMouseLeave={scheduleClose}
       onFocus={show}
       onBlur={scheduleClose}
-    >i</button>
+    >{children}</button>
     {visible && createPortal(
       <div
         id={id}
@@ -75,21 +82,48 @@ function SourceDetailsButton({ details }: { details: SourceColumn[] }) {
         style={{ left: position.left, top: position.top }}
         onMouseEnter={cancelClose}
         onMouseLeave={scheduleClose}
-      >
-        <dl>{details.map((column, index) => <div key={`${column.name}-${index}`}>
-          <dt>{column.name}</dt><dd>{column.value}</dd>
-        </div>)}</dl>
-      </div>,
+      >{content}</div>,
       document.body,
     )}
   </>;
 }
 
+function SourceDetailsButton({ profile, details }: { profile: string; details: SourceColumn[] }) {
+  return <TooltipButton
+    label="Show original CSV details"
+    className="source-details-button"
+    estimatedHeight={(details.length + 1) * 27 + 18}
+    content={<dl>
+      <div><dt>Bank profile</dt><dd>{profile}</dd></div>
+      {details.map((column, index) => <div key={`${column.name}-${index}`}>
+        <dt>{column.name}</dt><dd>{column.value}</dd>
+      </div>)}
+    </dl>}
+  >i</TooltipButton>;
+}
+
+function OppositePairButton({ pair }: { pair: CommittedTransaction }) {
+  return <TooltipButton
+    label="Show opposite pair record"
+    className="opposite-pair-button"
+    estimatedHeight={180}
+    content={<div className="opposite-pair-tooltip">
+      <strong>Opposite pair</strong>
+      <p>Marked Skip during staging. The other record at matching time was:</p>
+      <dl>
+        <div><dt>Date</dt><dd>{formatDate(pair.date)}</dd></div>
+        <div><dt>Amount</dt><dd>{pair.amount} {pair.currency}</dd></div>
+        <div><dt>Description</dt><dd>{pair.rawDescription || '(blank description)'}</dd></div>
+      </dl>
+    </div>}
+  ><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M3 5h9m0 0-2-2m2 2-2 2M13 11H4m0 0 2-2m-2 2 2 2" /></svg></TooltipButton>;
+}
+
 export function TransactionTable({ rows, categoryNames = { expense: [], income: [] }, onChange, onCommit, onDelete, onSplit, onMakeRule, allowSkip = false, readOnly = false, showYear = true, emptyMessage = 'No transactions to show.' }: {
   rows: TransactionRow[];
   categoryNames?: CategoryPools;
-  onChange: (index: number, patch: Partial<Transaction>) => void;
-  onCommit?: (index: number, patch?: Partial<Transaction>) => void;
+  onChange: (index: number, patch: Partial<CommittedTransaction>) => void;
+  onCommit?: (index: number, patch?: Partial<CommittedTransaction>) => void;
   onDelete: (index: number) => void;
   onSplit?: (index: number) => void;
   onMakeRule?: (index: number) => void;
@@ -144,20 +178,24 @@ export function TransactionTable({ rows, categoryNames = { expense: [], income: 
     const index = row.index;
     const key = cell.column.id;
     const value = String(cell.getValue() ?? '');
-    const field = key as keyof Transaction;
+    const field = key as keyof CommittedTransaction;
     return <td key={cell.id} className={field === 'date' ? 'transaction-date-cell' : undefined}>{field === 'date'
       ? formatDate(value, showYear)
       : field === 'rawDescription'
       ? <div className="description-cell-content">
         <input aria-label="Description" type="text" value={value} disabled={readOnly} onChange={event => onChange(index, { rawDescription: event.target.value })} onBlur={() => onCommit?.(index)} />
-        {!!row.original.sourceDetails?.length && <SourceDetailsButton details={row.original.sourceDetails} />}
+        {row.original.sourceProfile && <SourceDetailsButton
+          profile={row.original.sourceProfile}
+          details={row.original.sourceDetails ?? []}
+        />}
+        {row.original.oppositePair && <OppositePairButton pair={row.original.oppositePair} />}
       </div>
       : field === 'category'
       ? row.original.type === 'skip'
         ? null
         : <EditableDropdown ariaLabel="Category" value={value} options={categoryNames[row.original.type]} disabled={readOnly} onChange={category => onChange(index, { category })} onCommit={category => onCommit?.(index, { category })} />
       : field === 'type'
-      ? <select value={value} disabled={readOnly} onChange={event => onChange(index, typeChangePatch(event.target.value as Transaction['type']))} onBlur={() => onCommit?.(index)}><option value="expense">Expense</option><option value="income">Income</option>{allowSkip && <option value="skip">Skip</option>}</select>
+      ? <select value={value} disabled={readOnly} onChange={event => onChange(index, typeChangePatch(event.target.value as CommittedTransaction['type']))} onBlur={() => onCommit?.(index)}><option value="expense">Expense</option><option value="income">Income</option>{allowSkip && <option value="skip">Skip</option>}</select>
       : <input aria-label={String(cell.column.columnDef.header)} type="text" value={value} disabled={readOnly} onChange={event => onChange(index, { [field]: event.target.value })} onBlur={() => {
         const patch = field === 'amount' ? { amount: normalizeTypedAmount(value) } : undefined;
         if (patch) onChange(index, patch);

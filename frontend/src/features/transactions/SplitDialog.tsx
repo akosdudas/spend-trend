@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
-import type { SplitPreview, Transaction } from '../../types';
+import type { SplitPreview, CommittedTransaction } from '../../types';
 import { formatDate } from '../../dateFormat';
 
 export function SplitDialog({ transaction, categories, previewAmount, onCancel, onSave }: {
-  transaction: Transaction;
+  transaction: CommittedTransaction;
   categories: string[];
   previewAmount: (originalAmount: string, splitAmount: string) => Promise<SplitPreview>;
   onCancel: () => void;

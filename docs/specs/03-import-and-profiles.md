@@ -76,8 +76,9 @@ parse and noted in that profile's own entry.
 ## 2. Import
 
 Import is a **dialog** opened from the Transactions screen (`07`). Staging is never a commit: it
-is a confirmation of the profile mapping, followed by review and an explicit commit. There is no
-stored batch.
+is a confirmation of the profile mapping, followed by review and an explicit commit. CSV previews
+become staged rows at the API boundary; only commit transforms them into committed rows and persists
+them. Committed rows never re-enter staging. There is no stored batch.
 
 1. **Choose files** — one or more CSVs, picked natively. Each file is listed by its full path.
 2. **Confirm profiles** — the app suggests a profile when every column configured by that profile
@@ -91,12 +92,28 @@ stored batch.
    income/expense rule assigns both `type` and `category`; a winning skip rule assigns `type=skip` and
    clears `category`. Only when no rule matches does the amount sign supply the default type, with a
    blank category. Rule application does not change the signed amount.
+   Staging then checks rows from **all files in that Stage operation together** unless
+   `config/settings.json` has `autoSkipOppositePairs: false`. Rows already marked `skip` are not
+   candidates. A pair must have opposite, nonzero signed amounts that sum to zero, exactly equal
+   currency, and dates 0–3 calendar days apart. Only amount, currency, date, and current skip state
+   are compared; account/source identity, description, type, category, and notes are ignored, so
+   payments and refunds can match. Each row joins at most one pair; closest date distance wins, then
+   staged order breaks ties. Both rows become ordinary `type=skip` rows and their categories are
+   cleared. An absent setting enables the check; `false` disables it; a non-boolean value is an error.
+   Pair detection does not inspect earlier staged rows or committed years, does not rerun after
+   review edits, and stores no pair link or source metadata. For review only, each matched row carries
+   a transient snapshot of the other record at matching time. The snapshot survives staged review
+   operations but is review metadata only and is never included in committed transactions. Both rows
+   remain visible and overridable in Staged and are discarded at commit.
    Staged rows appear in memory in the Transactions screen's separate Staged review queue. Staging
    selects that queue; switching to a year and back does not discard or commit staged edits.
    The import preview also carries every CSV column and its value for each successfully parsed row.
-   In Staged, an information icon beside the description exposes non-empty columns not already
-   represented by the parsed date, amount, currency, or assembled description. This source detail is
-   transient: it is not sent when committing and is not stored with transactions.
+   Every imported staged row carries the name of the profile used to parse its file as transient
+   provenance. Its information icon shows **Bank profile** first, followed by non-empty columns not
+   already represented by the parsed date, amount, currency, or assembled description. API-boundary
+   serialization constructs only common fields for opposite-pair detection, rules, and bulk operations;
+   only commit uses the staged-to-committed conversion. Provenance is never used for matching or
+   stored.
    A file that fails to parse is reported on its own row; other files still stage.
 4. **Review inline** — edit `category`/`type`, touch up `amount`, add `notes`, delete a row,
   rewrite a foreign-currency row, split a row, bulk-edit matching rows (`07-ux.md`), or make a rule

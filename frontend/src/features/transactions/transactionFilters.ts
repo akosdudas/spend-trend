@@ -1,15 +1,15 @@
-import type { Transaction } from '../../types';
+import type { CommittedTransaction } from '../../types';
 
 export interface TransactionFilters {
   search: string;
   fromDate: string;
   toDate: string;
-  type: 'all' | Transaction['type'];
+  type: 'all' | CommittedTransaction['type'];
   category: string;
   uncategorizedOnly: boolean;
 }
 
-export function filterTransactionIndexes(rows: Transaction[], filters: TransactionFilters): number[] {
+export function filterTransactionIndexes(rows: CommittedTransaction[], filters: TransactionFilters): number[] {
   const search = filters.search.trim().toLocaleLowerCase();
   return rows.flatMap((row, index) => {
     const matchesSearch = !search || [row.amount, row.currency, row.type, row.rawDescription, row.category, row.notes]

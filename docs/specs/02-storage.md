@@ -45,6 +45,12 @@ repo (resolution in `08-tech-stack.md`). The repo ships no config or data.
   `builtIn: "spending-by-category"`; it is omitted from the user's saved-view list.
 - No staging, archive, or backup directories.
 
+**`config/settings.json`** remains pass-through JSON. The optional boolean
+`autoSkipOppositePairs` controls opposite-pair detection during staging; an absent key means `true`
+and an explicit `false` disables it. A non-boolean value is an error when detection runs. Settings
+load on demand, not at application startup, and unknown keys survive settings saves. Pair detection
+adds no transaction fields and does not persist staging or pair links.
+
 **`config/rules.json`** remains a top-level JSON array of objects with only the named fields
 `pattern`, `type`, and `category` (`01-domain-model.md`). `type` is validated as `income`, `expense`,
 or `skip`; an invalid hand edit is an error and is never applied to transactions. Loading does not

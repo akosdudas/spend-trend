@@ -43,6 +43,14 @@ Standing rules for placing and structuring code. Stack and Rust/frontend ownersh
 - TypeScript is the GUI: it renders, manages transient interaction state (including staged imports
   and drafts), and performs presentation-only transformations such as display sorting, filtering,
   and formatting. It does not implement application or domain logic.
+- There are only two transaction structures: `CommittedTransaction` and `StagedTransaction`, which
+  extends it with review metadata. Inheritance shares fields; it does not imply a lifecycle transition.
+  The lifecycle is one-way: CSV preview → staged row → committed row at commit, and committed rows
+  never re-enter staging (`03-import-and-profiles.md`).
+- CSV previews become staged rows at the API boundary. `api.ts` owns the single Rust serializer.
+  Rust results update existing staged rows immutably, preserving their metadata; this is not a
+  committed-to-staged conversion. `transactionConversion.ts` contains only `toCommittedTransactions`,
+  used at commit. Fields are explicitly constructed rather than deleted, nulled, or rest-destructured.
 - Rust owns application and domain logic (`08-tech-stack.md`). Parsing bank data, matching and
   applying rules, money arithmetic, and aggregation are requested from Rust, including for unsaved
   rows. Rust validates all values before applying or persisting them; UI validation is advisory.
@@ -97,7 +105,10 @@ composed rather than inherited. It does not require classes.
 - Test behavior at the layer that owns it: domain rules without I/O, storage formats and safe save
   with temporary directories, use cases across domain and storage.
 - Test serialized field names where Rust and TypeScript could drift.
-- Rust tests live with backend modules, frontend tests under `frontend/tests/`, and cross-layer or
-  desktop tests under root `tests/` (`08-tech-stack.md`).
+- Rust tests live with backend modules, frontend tests under `frontend/tests/`, and cross-layer
+  tests under root `tests/` (`08-tech-stack.md`). `pnpm test:integration` mocks the Tauri boundary
+  to verify CSV staging and serialization for every row-sending command. Rust import tests also
+  cover a synthetic CSV → pair detection → commit → reload workflow. `pnpm check` includes both
+  suites.
 - A structure-only change preserves behavior; cover affected behavior before moving code.
 - Fixtures are synthetic or desensitized.

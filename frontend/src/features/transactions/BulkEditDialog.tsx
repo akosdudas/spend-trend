@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { BulkConversionPreview, BulkEditOperation, Transaction } from '../../types';
+import type { BulkConversionPreview, BulkEditOperation, CommittedTransaction } from '../../types';
 import { LongDateInput } from '../../components/LongDateInput';
 import { sortAlphabetically } from '../../utils/sortAlphabetically';
 import { formatDate } from '../../dateFormat';
@@ -16,12 +16,12 @@ export function BulkEditDialog({
   onApply,
   onCancel,
 }: {
-  rows: Transaction[];
+  rows: CommittedTransaction[];
   year: number | null;
   initialFilters: TransactionFilters;
   categories: Record<'income' | 'expense', string[]>;
   defaultTargetCurrency: string;
-  previewConversion: (rows: Transaction[], sourceCurrency: string, targetCurrency: string, rate: string, direction: 'multiply' | 'divide', keepOriginalInNotes: boolean) => Promise<BulkConversionPreview[]>;
+  previewConversion: (rows: CommittedTransaction[], sourceCurrency: string, targetCurrency: string, rate: string, direction: 'multiply' | 'divide', keepOriginalInNotes: boolean) => Promise<BulkConversionPreview[]>;
   onApply: (indexes: number[], operation: BulkEditOperation) => Promise<boolean>;
   onCancel: () => void;
 }) {

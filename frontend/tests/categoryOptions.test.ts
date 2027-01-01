@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { CategoryRule, Transaction } from '../src/types.ts';
+import type { CategoryRule, CommittedTransaction } from '../src/types.ts';
 import { transactionCategoryPools, typeChangePatch } from '../src/features/transactions/categoryOptions.ts';
 
-const row = (type: Transaction['type'], category: string): Transaction => ({
+const row = (type: CommittedTransaction['type'], category: string): CommittedTransaction => ({
   date: '2025-01-01', amount: '1', currency: 'EUR', type,
   rawDescription: '', category, notes: '',
 });

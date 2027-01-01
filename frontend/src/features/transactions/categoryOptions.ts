@@ -1,4 +1,4 @@
-import type { CategoryRule, Transaction, TransactionType } from '../../types';
+import type { CategoryRule, CommittedTransaction, TransactionType } from '../../types';
 import { sortAlphabetically } from '../../utils/sortAlphabetically.ts';
 
 export type CategoryPools = Record<TransactionType, string[]>;
@@ -6,8 +6,8 @@ export type CategoryPools = Record<TransactionType, string[]>;
 export function transactionCategoryPools(
   expenseCategories: string[],
   incomeCategories: string[],
-  rows: Transaction[],
-  staged: Transaction[],
+  rows: CommittedTransaction[],
+  staged: CommittedTransaction[],
   rules: CategoryRule[],
 ): CategoryPools {
   const pools: CategoryPools = { expense: [...expenseCategories], income: [...incomeCategories] };
@@ -25,6 +25,6 @@ export function transactionCategoryPools(
   };
 }
 
-export function typeChangePatch(type: Transaction['type']): Pick<Transaction, 'type' | 'category'> {
+export function typeChangePatch(type: CommittedTransaction['type']): Pick<CommittedTransaction, 'type' | 'category'> {
   return { type, category: '' };
 }

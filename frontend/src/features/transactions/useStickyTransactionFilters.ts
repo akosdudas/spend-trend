@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { Transaction } from '../../types';
+import type { CommittedTransaction } from '../../types';
 import { filterTransactionIndexes, type TransactionFilters } from './transactionFilters.ts';
 
 export function mergeFilterReviewIndexes(original: number[], current: number[]): number[] {
@@ -13,12 +13,12 @@ export function removeFilterReviewIndexes(original: number[], removed: number[])
     .map(index => index - removed.filter(removedIndex => removedIndex < index).length);
 }
 
-export function transactionFilterReview(rows: Transaction[], filters: TransactionFilters, originalIndexes: number[]) {
+export function transactionFilterReview(rows: CommittedTransaction[], filters: TransactionFilters, originalIndexes: number[]) {
   const currentIndexes = filterTransactionIndexes(rows, filters);
   return { indexes: mergeFilterReviewIndexes(originalIndexes, currentIndexes).filter(index => index < rows.length) };
 }
 
-export function useStickyTransactionFilters(rows: Transaction[], filters: TransactionFilters, scope: string | number = '') {
+export function useStickyTransactionFilters(rows: CommittedTransaction[], filters: TransactionFilters, scope: string | number = '') {
   const filterKey = JSON.stringify([scope, filters]);
   const currentIndexes = filterTransactionIndexes(rows, filters);
   const [reviewSet, setReviewSet] = useState(() => ({ filterKey, indexes: currentIndexes }));

@@ -10,7 +10,8 @@
     "preview": "vite preview --host 127.0.0.1",
     "tauri": "tauri",
     "test:frontend": "node --experimental-strip-types --test frontend/tests/*.test.ts",
-    "check": "tsc -b && pnpm test:frontend && vite build && cargo test --manifest-path backend/Cargo.toml"
+    "test:integration": "node --experimental-strip-types --experimental-test-module-mocks --test tests/*.test.ts",
+    "check": "tsc -b && pnpm test:frontend && pnpm test:integration && vite build && cargo test --manifest-path backend/Cargo.toml"
   },
   "dependencies": {
     "@tauri-apps/api": "2.13.0",

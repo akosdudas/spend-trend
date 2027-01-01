@@ -1,6 +1,7 @@
 use crate::{
     application::{grouping, years as year_application},
     domain::{
+        opposite_pairs,
         profile::{self, BankProfile, ImportError, SourceColumn},
         transaction::Transaction,
     },
@@ -37,6 +38,14 @@ pub struct ImportPreview {
     pub years: Vec<ImportYear>,
 }
 
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OppositePairDetectionResult {
+    pub rows: Vec<Transaction>,
+    pub pairs: usize,
+    pub pair_records: Vec<Option<Transaction>>,
+}
+
 pub fn import_csv(home: &Path, profile_name: &str, bytes: &[u8]) -> Result<ImportPreview, String> {
     let profiles = config::load_profiles(home)?;
     let profile = profiles
@@ -52,6 +61,37 @@ pub fn import_csv(home: &Path, profile_name: &str, bytes: &[u8]) -> Result<Impor
         parsed_columns: parsed.parsed_columns,
         errors: parsed.errors,
         years,
+    })
+}
+
+pub fn detect_opposite_pairs(
+    home: &Path,
+    staged: &[Transaction],
+) -> Result<OppositePairDetectionResult, String> {
+    let settings = config::load_settings(home)?;
+    let enabled = match settings.get("autoSkipOppositePairs") {
+        None => true,
+        Some(serde_json::Value::Bool(enabled)) => *enabled,
+        Some(_) => {
+            return Err("Invalid settings: autoSkipOppositePairs must be a boolean.".into());
+        }
+    };
+    let mut rows = staged.to_vec();
+    let matches = if enabled {
+        opposite_pairs::mark_opposite_pairs(&mut rows)?
+    } else {
+        Vec::new()
+    };
+    let mut pair_records = (0..staged.len()).map(|_| None).collect::<Vec<_>>();
+    for pair in &matches {
+        pair_records[pair.left] = Some(staged[pair.right].clone());
+        pair_records[pair.right] = Some(staged[pair.left].clone());
+    }
+    let pairs = matches.len();
+    Ok(OppositePairDetectionResult {
+        rows,
+        pairs,
+        pair_records,
     })
 }
 
@@ -163,7 +203,7 @@ pub fn save_profiles(home: &Path, profiles: &[BankProfile]) -> Result<(), String
 
 #[cfg(test)]
 mod tests {
-    use super::{commit_rows, import_csv, test_profile};
+    use super::{commit_rows, detect_opposite_pairs, import_csv, test_profile};
     use crate::domain::transaction::Transaction;
     use crate::{
         domain::profile::{BankProfile, CategoryRule},
@@ -576,5 +616,130 @@ mod tests {
         .unwrap();
         let error = import_csv(temp.path(), "Sample", b"Date;Amount;Description\n").unwrap_err();
         assert!(!error.starts_with("Invalid rules:"));
+    }
+
+    #[test]
+    fn opposite_pair_detection_is_on_by_default_and_can_be_disabled() {
+        let temp = tempfile::tempdir().unwrap();
+        let staged = vec![
+            Transaction {
+                date: "2026-01-01".into(),
+                amount: "-10".into(),
+                currency: "EUR".into(),
+                kind: "expense".into(),
+                raw_description: "Payment".into(),
+                category: "payment".into(),
+                notes: String::new(),
+            },
+            Transaction {
+                date: "2026-01-02".into(),
+                amount: "10".into(),
+                currency: "EUR".into(),
+                kind: "expense".into(),
+                raw_description: "Refund".into(),
+                category: "refund".into(),
+                notes: String::new(),
+            },
+        ];
+
+        let enabled = detect_opposite_pairs(temp.path(), &staged).unwrap();
+        assert_eq!(enabled.pairs, 1);
+        assert!(enabled
+            .rows
+            .iter()
+            .all(|row| row.kind == "skip" && row.category.is_empty()));
+        let first_partner = enabled.pair_records[0].as_ref().unwrap();
+        assert_eq!(first_partner.date, "2026-01-02");
+        assert_eq!(first_partner.amount, "10");
+        assert_eq!(first_partner.raw_description, "Refund");
+        let second_partner = enabled.pair_records[1].as_ref().unwrap();
+        assert_eq!(second_partner.date, "2026-01-01");
+        assert_eq!(second_partner.amount, "-10");
+        assert_eq!(second_partner.raw_description, "Payment");
+        let wire = serde_json::to_value(&enabled).unwrap();
+        assert_eq!(wire["pairs"], 1);
+        assert_eq!(wire["pairRecords"][0]["rawDescription"], "Refund");
+        assert_eq!(wire["pairRecords"][1]["rawDescription"], "Payment");
+
+        config::save_settings(
+            temp.path(),
+            &serde_json::json!({"autoSkipOppositePairs": false}),
+        )
+        .unwrap();
+        let disabled = detect_opposite_pairs(temp.path(), &staged).unwrap();
+        assert_eq!(disabled.pairs, 0);
+        assert!(disabled.rows.iter().all(|row| row.kind != "skip"));
+        assert!(disabled.pair_records.iter().all(|record| record.is_none()));
+    }
+
+    #[test]
+    fn opposite_pair_detection_rejects_a_non_boolean_setting() {
+        let temp = tempfile::tempdir().unwrap();
+        config::save_settings(
+            temp.path(),
+            &serde_json::json!({"autoSkipOppositePairs": "yes"}),
+        )
+        .unwrap();
+        assert!(detect_opposite_pairs(temp.path(), &[])
+            .unwrap_err()
+            .contains("autoSkipOppositePairs must be a boolean"));
+    }
+
+    #[test]
+    fn csv_import_pair_detection_and_commit_persists_only_unpaired_rows() {
+        let temp = tempfile::tempdir().unwrap();
+        let profile = |name: &str| BankProfile {
+            name: name.into(),
+            default_currency: "EUR".into(),
+            currency_column: None,
+            delimiter: ";".into(),
+            date_column: "Date".into(),
+            date_format: "%Y-%m-%d".into(),
+            amount_column: "Amount".into(),
+            decimal_separator: ",".into(),
+            description_columns: vec!["Description".into()],
+        };
+        config::save_profiles(temp.path(), &[profile("Everyday"), profile("Savings")]).unwrap();
+
+        let everyday = import_csv(
+            temp.path(),
+            "Everyday",
+            b"Date;Amount;Description;Reference\n2027-01-01;-10,00;Card payment;A-1\n2027-01-02;-5,00;Market;M-1\n",
+        )
+        .unwrap();
+        let savings = import_csv(
+            temp.path(),
+            "Savings",
+            b"Date;Amount;Description;Reference\n2027-01-03;10,00;Refund;B-1\n",
+        )
+        .unwrap();
+        let staged = [everyday.rows.clone(), savings.rows.clone()].concat();
+        let detected = detect_opposite_pairs(temp.path(), &staged).unwrap();
+
+        assert_eq!(detected.pairs, 1);
+        assert_eq!(detected.rows[0].kind, "skip");
+        assert_eq!(detected.rows[1].kind, "expense");
+        assert_eq!(detected.rows[2].kind, "skip");
+        assert_eq!(
+            detected.pair_records[0].as_ref().unwrap().raw_description,
+            "Refund"
+        );
+        assert_eq!(
+            detected.pair_records[2].as_ref().unwrap().raw_description,
+            "Card payment"
+        );
+
+        commit_rows(temp.path(), detected.rows).unwrap();
+
+        let stored = years::load_transactions(temp.path(), 2027).unwrap();
+        assert_eq!(stored.len(), 1);
+        assert_eq!(stored[0].raw_description, "Market");
+        assert_eq!(stored[0].amount, "-5");
+        let csv = std::fs::read_to_string(years::transactions_path(temp.path(), 2027)).unwrap();
+        assert!(!csv.contains("Card payment"));
+        assert!(!csv.contains("Refund"));
+        assert!(!csv.contains("sourceProfile"));
+        assert!(!csv.contains("sourceDetails"));
+        assert!(!csv.contains("oppositePair"));
     }
 }
