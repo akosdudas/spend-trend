@@ -115,6 +115,7 @@ test('every row-sending Tauri command serializes only committed fields', async c
   await api.splitTransaction(2027, [staged], [staged], 0, '1.00', 'Bills');
   await api.previewBulkConversion([staged], 'EUR', 'USD', '2', 'multiply', true);
   await api.applyBulkEdit([staged], [0], { type: 'delete' });
+  await api.applyBulkEdit([staged], [0], { type: 'split', splitAmount: '1.00', category: 'Car' });
 
   const calls = invoke.mock.calls;
   assert.deepEqual(calls.map(call => call.arguments[0]), [
@@ -126,6 +127,7 @@ test('every row-sending Tauri command serializes only committed fields', async c
     'count_rule_matches',
     'split_transaction',
     'preview_bulk_conversion',
+    'apply_bulk_edit',
     'apply_bulk_edit',
   ]);
   const payloads = [
@@ -140,8 +142,12 @@ test('every row-sending Tauri command serializes only committed fields', async c
     calls[6].arguments[1].rows,
     calls[7].arguments[1].rows,
     calls[8].arguments[1].rows,
+    calls[9].arguments[1].rows,
   ];
   for (const rows of payloads) {
     assert.deepEqual(rows, [committed]);
   }
+  assert.deepEqual(calls[9].arguments[1].operation, {
+    type: 'split', splitAmount: '1.00', category: 'Car',
+  });
 });

@@ -312,6 +312,7 @@ export function TransactionsScreen({ workspace }: {
       categories={ruleCategories}
       defaultTargetCurrency={workspace.profiles[0]?.defaultCurrency || rows[0]?.currency || 'EUR'}
       previewConversion={workspace.previewBulkConversion}
+      previewSplitAmount={workspace.previewSplitAmount}
       onApply={applyBulkEdit}
       onCancel={() => setBulkEditing(false)}
     />}

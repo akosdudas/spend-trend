@@ -15,6 +15,7 @@ export interface BulkConversionPreview { index: number; amount: string; currency
 export type BulkEditOperation =
   | { type: 'assignCategory'; targetType: 'expense' | 'income'; category: string }
   | { type: 'convertCurrency'; sourceCurrency: string; targetCurrency: string; rate: string; direction: 'multiply' | 'divide'; keepOriginalInNotes: boolean }
+  | { type: 'split'; splitAmount: string; category: string }
   | { type: 'delete' };
 export interface BankProfile { name: string; defaultCurrency: string; currencyColumn?: string | null; delimiter: string; dateColumn: string; dateFormat: string; amountColumn: string; decimalSeparator: ',' | '.'; descriptionColumns: string[]; }
 export interface CategoryRule { pattern: string; type: RuleType; category?: string | null; }

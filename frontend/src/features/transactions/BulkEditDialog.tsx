@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { BulkConversionPreview, BulkEditOperation, CommittedTransaction } from '../../types';
+import type { BulkConversionPreview, BulkEditOperation, CommittedTransaction, SplitPreview } from '../../types';
 import { LongDateInput } from '../../components/LongDateInput';
 import { sortAlphabetically } from '../../utils/sortAlphabetically';
 import { formatDate } from '../../dateFormat';
@@ -13,6 +13,7 @@ export function BulkEditDialog({
   categories,
   defaultTargetCurrency,
   previewConversion,
+  previewSplitAmount,
   onApply,
   onCancel,
 }: {
@@ -22,6 +23,7 @@ export function BulkEditDialog({
   categories: Record<'income' | 'expense', string[]>;
   defaultTargetCurrency: string;
   previewConversion: (rows: CommittedTransaction[], sourceCurrency: string, targetCurrency: string, rate: string, direction: 'multiply' | 'divide', keepOriginalInNotes: boolean) => Promise<BulkConversionPreview[]>;
+  previewSplitAmount: (originalAmount: string, splitAmount: string) => Promise<SplitPreview>;
   onApply: (indexes: number[], operation: BulkEditOperation) => Promise<boolean>;
   onCancel: () => void;
 }) {
@@ -37,10 +39,15 @@ export function BulkEditDialog({
   const [rate, setRate] = useState('');
   const [direction, setDirection] = useState<'multiply' | 'divide'>('multiply');
   const [keepOriginalInNotes, setKeepOriginalInNotes] = useState(true);
+  const [splitAmount, setSplitAmount] = useState('');
   const [selected, setSelected] = useState<Set<number>>(() => new Set());
   const [preview, setPreview] = useState<BulkConversionPreview[] | null>(null);
   const [previewError, setPreviewError] = useState('');
   const [previewing, setPreviewing] = useState(false);
+  const [splitPreviews, setSplitPreviews] = useState<Record<number, SplitPreview>>({});
+  const [resolvedSplitRequestKey, setResolvedSplitRequestKey] = useState('');
+  const [splitPreviewError, setSplitPreviewError] = useState('');
+  const [splitPreviewing, setSplitPreviewing] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const currencies = useMemo(() => currencyChoices(rows, filters), [rows, filters]);
@@ -65,10 +72,17 @@ export function BulkEditDialog({
   useEffect(() => {
     setSelected(new Set(candidates));
   }, [selectionKey]);
-  const checkedCount = candidates.filter(index => selected.has(index)).length;
+  const checkedIndexes = useMemo(() => candidates.filter(index => selected.has(index)), [candidates, selected]);
+  const checkedCount = checkedIndexes.length;
   const allChecked = candidates.length > 0 && checkedCount === candidates.length;
-  const categoryOptions = sortAlphabetically(categories[targetType]);
+  const categoryNames = sortAlphabetically([...new Set([...categories.expense, ...categories.income, ...rows.map(row => row.category).filter(Boolean)])]);
+  const categoryOptions = mode === 'split' ? categoryNames : sortAlphabetically(categories[targetType]);
   const previewRows = candidates.map(index => rows[index]);
+  const splitRequestKey = JSON.stringify([
+    checkedIndexes,
+    splitAmount,
+    checkedIndexes.map(index => rows[index].amount),
+  ]);
 
   useEffect(() => {
     let current = true;
@@ -86,13 +100,49 @@ export function BulkEditDialog({
     return () => { current = false; };
   }, [mode, selectionKey, sourceCurrency, targetCurrency, rate, direction, keepOriginalInNotes, previewConversion]);
 
-  const valid = mode !== 'assign' || category.trim() !== '';
+  useEffect(() => {
+    let current = true;
+    setSplitPreviews({});
+    setResolvedSplitRequestKey('');
+    setSplitPreviewError('');
+    if (mode !== 'split' || checkedIndexes.length === 0 || !splitAmount.trim()) {
+      setSplitPreviewing(false);
+      return () => { current = false; };
+    }
+    setSplitPreviewing(true);
+    void Promise.all(checkedIndexes.map(index =>
+      previewSplitAmount(rows[index].amount, splitAmount)
+        .then(result => [index, result] as const)
+        .catch(cause => {
+          const message = cause instanceof Error ? cause.message : String(cause);
+          throw new Error(`Row ${index + 1}: ${message}`);
+        })
+    )).then(entries => {
+      if (!current) return;
+      const next: Record<number, SplitPreview> = {};
+      for (const [index, result] of entries) next[index] = result;
+      setSplitPreviews(next);
+      setResolvedSplitRequestKey(splitRequestKey);
+    }).catch(cause => {
+      if (current) setSplitPreviewError(cause instanceof Error ? cause.message : String(cause));
+    }).finally(() => {
+      if (current) setSplitPreviewing(false);
+    });
+    return () => { current = false; };
+  }, [mode, splitRequestKey, previewSplitAmount]);
+
+  const valid = (mode !== 'assign' && mode !== 'split') || category.trim() !== '';
   const conversionValid = mode !== 'convert' || (preview !== null && !previewing && !previewError);
-  const canApply = checkedCount > 0 && valid && conversionValid && !saving;
-  const operation: BulkEditOperation = buildBulkEditOperation(mode, targetType, category, sourceCurrency, targetCurrency, rate, direction, keepOriginalInNotes);
+  const splitValid = mode !== 'split' || (
+    splitAmount.trim() !== '' && !splitPreviewing && !splitPreviewError
+    && resolvedSplitRequestKey === splitRequestKey
+    && checkedIndexes.every(index => splitPreviews[index] !== undefined)
+  );
+  const canApply = checkedCount > 0 && valid && conversionValid && splitValid && !saving;
+  const operation: BulkEditOperation = buildBulkEditOperation(mode, targetType, category, sourceCurrency, targetCurrency, rate, direction, keepOriginalInNotes, splitAmount);
   const applyLabel = mode === 'assign' ? `Assign to ${checkedCount} rows`
-    : mode === 'convert' ? `Convert ${checkedCount} rows` : `Delete ${checkedCount} rows`;
-  const categoryNames = sortAlphabetically([...new Set([...categories.expense, ...categories.income, ...rows.map(row => row.category).filter(Boolean)])]);
+    : mode === 'convert' ? `Convert ${checkedCount} rows`
+      : mode === 'split' ? `Split ${checkedCount} rows` : `Delete ${checkedCount} rows`;
 
   const submit = async () => {
     if (!canApply) return;
@@ -119,19 +169,22 @@ export function BulkEditDialog({
 
     <div className="bulk-edit-modes" role="tablist" aria-label="Bulk edit operation">
       <button role="tab" aria-selected={mode === 'assign'} className={`button ${mode === 'assign' ? 'primary' : 'secondary'}`} onClick={() => setMode('assign')}>Assign category</button>
+      <button role="tab" aria-selected={mode === 'split'} className={`button ${mode === 'split' ? 'primary' : 'secondary'}`} onClick={() => setMode('split')}>Split rows</button>
       <button role="tab" aria-selected={mode === 'convert'} className={`button ${mode === 'convert' ? 'primary' : 'secondary'}`} onClick={() => setMode('convert')}>Convert currency</button>
       <button role="tab" aria-selected={mode === 'delete'} className={`button ${mode === 'delete' ? 'primary' : 'secondary'}`} onClick={() => setMode('delete')}>Delete rows</button>
     </div>
 
-    {mode === 'assign' && <div className="bulk-edit-controls">
-      <label>Category pool<select value={targetType} onChange={event => setTargetType(event.target.value as 'expense' | 'income')}><option value="expense">Expense</option><option value="income">Income</option></select></label>
-      <label>Target category<select className="category-select" value={creatingCategory ? '__new__' : category} onChange={event => {
+    {(mode === 'assign' || mode === 'split') && <div className="bulk-edit-controls">
+      {mode === 'assign' && <label>Category pool<select value={targetType} onChange={event => setTargetType(event.target.value as 'expense' | 'income')}><option value="expense">Expense</option><option value="income">Income</option></select></label>}
+      {mode === 'split' && <label>Amount to split off<input aria-label="Amount to split off" inputMode="decimal" value={splitAmount} onChange={event => setSplitAmount(event.target.value)} placeholder="e.g. 25.00" /></label>}
+      <label>{mode === 'split' ? 'Split-off category' : 'Target category'}<select aria-label={mode === 'split' ? 'Split-off category' : 'Target category'} className="category-select" value={creatingCategory ? '__new__' : category} onChange={event => {
         const value = event.target.value;
         setCreatingCategory(value === '__new__');
         setCategory(value === '__new__' ? '' : value);
       }}><option value="">Select a category…</option>{categoryOptions.map(name => <option key={name} value={name}>{name}</option>)}<option value="__new__">New category…</option></select>
       {creatingCategory && <input aria-label="New category" autoFocus value={category} onChange={event => setCategory(event.target.value)} placeholder="Type a new category" />}</label>
     </div>}
+    {mode === 'split' && <p className="muted bulk-split-help">Move the same positive amount from each checked row. Both rows keep the source row's income/expense type; the remainder keeps its category and notes, and each split-off row starts with blank notes.</p>}
 
     {mode === 'convert' && <div className="bulk-edit-controls bulk-conversion-controls">
       <label>Source currency<select aria-label="Source currency" value={sourceCurrency} onChange={event => setSourceCurrency(event.target.value)}><option value="">Choose currency</option>{currencies.map(currency => <option key={currency} value={currency}>{currency}</option>)}</select></label>
@@ -143,25 +196,34 @@ export function BulkEditDialog({
 
     {mode === 'convert' && previewError && <p className="field-error" role="alert">{previewError}</p>}
     {mode === 'convert' && previewing && <p className="muted" aria-live="polite">Calculating conversion preview…</p>}
+    {mode === 'split' && splitPreviewError && <p className="field-error" role="alert">{splitPreviewError}</p>}
+    {mode === 'split' && splitPreviewing && <p className="muted" aria-live="polite">Calculating split preview…</p>}
 
     <div className="bulk-edit-table-wrap">
       <table className="bulk-edit-table">
         <thead><tr>
           <th><input aria-label={allChecked ? 'Clear all rows' : 'Select all rows'} type="checkbox" checked={allChecked} disabled={!candidates.length} onChange={event => setSelected(selectionForCandidates(candidates, event.target.checked))} /></th>
-          <th>Date</th><th>Description</th><th>{mode === 'convert' ? 'Current → converted' : 'Amount + currency'}</th>
-          {mode === 'assign' ? <th>Current → target category</th> : mode === 'delete' ? <><th>Type</th><th>Category</th></> : <th>Resulting notes</th>}
+          <th>Date</th><th>Description</th><th>{mode === 'convert' ? 'Current → converted' : mode === 'split' ? 'Original amount' : 'Amount + currency'}</th>
+          {mode === 'assign' ? <th>Current → target category</th>
+            : mode === 'split' ? <th>Remainder + split-off</th>
+              : mode === 'delete' ? <><th>Type</th><th>Category</th></> : <th>Resulting notes</th>}
         </tr></thead>
         <tbody>{candidates.map((index, candidateIndex) => {
           const row = rows[index];
           const converted = preview?.[candidateIndex];
+          const splitPreview = splitPreviews[index];
           return <tr key={index} className={candidateRowClass(selected, index)}>
             <td><input aria-label={`Select row ${index + 1}`} type="checkbox" checked={selected.has(index)} onChange={event => setSelected(current => toggleSelection(current, index, event.target.checked))} /></td>
             <td>{formatDate(row.date, year === null)}</td>
             <td>{row.rawDescription || 'Manual transaction'}</td>
             <td>{mode === 'convert' ? <>{row.amount} {row.currency} → {converted ? `${converted.amount} ${converted.currency}` : '—'}</> : `${row.amount} ${row.currency}`}</td>
             {mode === 'assign' ? <td>{row.category.trim() || 'Uncategorized'} → {category.trim() || 'Target category'}</td>
-              : mode === 'delete' ? <><td>{row.type}</td><td>{row.category.trim() || 'Uncategorized'}</td></>
-                : <td className="bulk-note-preview">{converted?.notes.trim() ? converted.notes : 'No note'}</td>}
+              : mode === 'split' ? <td className="bulk-split-preview">{splitPreview ? <>
+                <span>Remainder: {splitPreview.remainingAmount} {row.currency} · {row.category.trim() || 'Uncategorized'}</span>
+                <span>Split off: {splitPreview.splitAmount} {row.currency} · {category.trim() || 'Target category'}</span>
+              </> : '—'}</td>
+                : mode === 'delete' ? <><td>{row.type}</td><td>{row.category.trim() || 'Uncategorized'}</td></>
+                  : <td className="bulk-note-preview">{converted?.notes.trim() ? converted.notes : 'No note'}</td>}
           </tr>;
         })}</tbody>
       </table>

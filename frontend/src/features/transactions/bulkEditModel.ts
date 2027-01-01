@@ -1,7 +1,7 @@
 import type { BulkEditOperation, StagedTransaction, CommittedTransaction } from '../../types';
 import { filterTransactionIndexes, type TransactionFilters } from './transactionFilters.ts';
 
-export type BulkEditMode = 'assign' | 'convert' | 'delete';
+export type BulkEditMode = 'assign' | 'convert' | 'split' | 'delete';
 
 export function buildBulkEditOperation(
   mode: BulkEditMode,
@@ -12,9 +12,11 @@ export function buildBulkEditOperation(
   rate: string,
   direction: 'multiply' | 'divide',
   keepOriginalInNotes: boolean,
+  splitAmount: string,
 ): BulkEditOperation {
   if (mode === 'assign') return { type: 'assignCategory', targetType, category: category.trim() };
   if (mode === 'convert') return { type: 'convertCurrency', sourceCurrency, targetCurrency, rate, direction, keepOriginalInNotes };
+  if (mode === 'split') return { type: 'split', splitAmount, category: category.trim() };
   return { type: 'delete' };
 }
 
@@ -39,11 +41,20 @@ export async function applyBulkEditInView(
   try {
     const updated = await apply(rows, indexes, operation);
     if (staged) {
-      const removed = new Set(indexes);
-      const original = operation.type === 'delete'
-        ? rows.filter((_, index) => !removed.has(index))
-        : rows;
-      setStaged(updated.map((row, index) => ({ ...original[index], ...row })));
+      if (operation.type === 'delete') {
+        const removed = new Set(indexes);
+        const original = rows.filter((_, index) => !removed.has(index));
+        setStaged(updated.map((row, index) => ({ ...original[index], ...row })));
+      } else if (operation.type === 'split') {
+        // Rust keeps original rows in place and appends split-offs in original-row order.
+        const splitSources = [...indexes].sort((left, right) => left - right);
+        setStaged(updated.map((row, index) => {
+          const sourceIndex = index < rows.length ? index : splitSources[index - rows.length];
+          return { ...rows[sourceIndex], ...row };
+        }));
+      } else {
+        setStaged(updated.map((row, index) => ({ ...rows[index], ...row })));
+      }
       return true;
     }
     return await persist(updated);
@@ -67,6 +78,7 @@ export function bulkCandidateIndexes(
   return filterTransactionIndexes(rows, filters).filter(index => {
     const row = rows[index];
     if (mode === 'assign') return row.type === targetType;
+    if (mode === 'split') return row.type !== 'skip';
     if (mode === 'convert') return row.type !== 'skip' && row.currency.trim() === sourceCurrency;
     return true;
   });

@@ -1,4 +1,4 @@
-use crate::domain::transaction::Transaction;
+use crate::domain::{split::split_row, transaction::Transaction};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use std::str::FromStr;
@@ -20,6 +20,10 @@ pub enum BulkEditOperation {
         rate: String,
         direction: String,
         keep_original_in_notes: bool,
+    },
+    Split {
+        split_amount: String,
+        category: String,
     },
     Delete,
 }
@@ -233,6 +237,26 @@ pub fn apply(
             }
             Ok(updated)
         }
+        BulkEditOperation::Split {
+            split_amount,
+            category,
+        } => {
+            if category.trim().is_empty() {
+                return Err("A category name cannot be empty.".into());
+            }
+            let mut updated = rows.to_vec();
+            let mut split_rows = Vec::with_capacity(indexes.len());
+            for (index, row) in rows.iter().enumerate() {
+                if !selected[index] {
+                    continue;
+                }
+                let (remainder, split_off) = split_row(row, split_amount, category)?;
+                updated[index] = remainder;
+                split_rows.push(split_off);
+            }
+            updated.extend(split_rows);
+            Ok(updated)
+        }
     }
 }
 
@@ -366,6 +390,58 @@ mod tests {
     }
 
     #[test]
+    fn splits_mixed_types_without_changing_type_and_appends_in_original_order() {
+        let rows = vec![
+            row("-10.00", "EUR", "expense", "first note"),
+            row("20.00", "EUR", "income", "second note"),
+            row("-5.00", "EUR", "expense", "untouched"),
+        ];
+        let operation = BulkEditOperation::Split {
+            split_amount: "3,33".into(),
+            category: " Car ".into(),
+        };
+        let updated = apply(&rows, &[1, 0], &operation).unwrap();
+        assert_eq!(updated.len(), 5);
+        assert_eq!(updated[0].amount, "-6.67");
+        assert_eq!(updated[0].category, "old");
+        assert_eq!(updated[0].notes, "first note");
+        assert_eq!(updated[0].kind, "expense");
+        assert_eq!(updated[1].amount, "16.67");
+        assert_eq!(updated[1].notes, "second note");
+        assert_eq!(updated[1].kind, "income");
+        assert_eq!(updated[2], rows[2]);
+        assert_eq!(updated[3].amount, "-3.33");
+        assert_eq!(updated[3].category, "Car");
+        assert_eq!(updated[3].notes, "");
+        assert_eq!(updated[3].kind, "expense");
+        assert_eq!(updated[3].raw_description, rows[0].raw_description);
+        assert_eq!(updated[4].amount, "3.33");
+        assert_eq!(updated[4].category, "Car");
+        assert_eq!(updated[4].kind, "income");
+        assert_eq!(updated[4].raw_description, rows[1].raw_description);
+    }
+
+    #[test]
+    fn bulk_split_rejects_invalid_rows_without_returning_a_partial_batch() {
+        let rows = vec![
+            row("-10.00", "EUR", "expense", ""),
+            row("-2.00", "EUR", "expense", ""),
+        ];
+        let operation = BulkEditOperation::Split {
+            split_amount: "3.00".into(),
+            category: "Car".into(),
+        };
+        assert!(apply(&rows, &[0, 1], &operation).is_err());
+        let skipped = vec![row("-10.00", "EUR", "skip", "")];
+        assert!(apply(&skipped, &[0], &operation).is_err());
+        let blank_category = BulkEditOperation::Split {
+            split_amount: "3.00".into(),
+            category: " ".into(),
+        };
+        assert!(apply(&rows, &[0], &blank_category).is_err());
+    }
+
+    #[test]
     fn wire_contract_uses_camel_case_fields_and_discriminator() {
         let operation = BulkEditOperation::ConvertCurrency {
             source_currency: "USD".into(),
@@ -391,6 +467,20 @@ mod tests {
         assert_eq!(
             serde_json::from_value::<BulkEditOperation>(serialized).unwrap(),
             assignment
+        );
+
+        let split = BulkEditOperation::Split {
+            split_amount: "3.33".into(),
+            category: "Car".into(),
+        };
+        let serialized = serde_json::to_value(&split).unwrap();
+        assert_eq!(serialized["type"], "split");
+        assert!(serialized.get("targetType").is_none());
+        assert_eq!(serialized["splitAmount"], "3.33");
+        assert_eq!(serialized["category"], "Car");
+        assert_eq!(
+            serde_json::from_value::<BulkEditOperation>(serialized).unwrap(),
+            split
         );
 
         let preview = BulkConversionPreview {

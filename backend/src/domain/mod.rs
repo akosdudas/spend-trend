@@ -5,6 +5,7 @@ pub mod groups;
 pub mod opposite_pairs;
 pub mod profile;
 pub mod rules;
+pub mod split;
 pub mod summary;
 pub mod text;
 pub mod transaction;

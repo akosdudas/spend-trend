@@ -24,10 +24,13 @@ test('bulk dialog seeds a separate copy of the current filters', () => {
   assert.notEqual(seeded, active);
 });
 
-test('year-like date filters narrow assign candidates to the selected category pool', () => {
+test('assign uses the selected pool while split includes both types and excludes skip rows', () => {
   const filters: TransactionFilters = { ...all, fromDate: '2025-01-01', toDate: '2025-12-31', type: 'expense' };
   assert.deepEqual(bulkCandidateIndexes(rows, filters, 'assign', 'expense', ''), [0, 1, 2]);
   assert.deepEqual(bulkCandidateIndexes(rows, filters, 'assign', 'income', ''), []);
+  assert.deepEqual(bulkCandidateIndexes(rows, filters, 'split', 'expense', ''), [0, 1, 2]);
+  assert.deepEqual(bulkCandidateIndexes(rows, all, 'split', 'expense', ''), [0, 1, 2, 3, 5]);
+  assert.deepEqual(bulkCandidateIndexes(rows, all, 'split', 'income', ''), [0, 1, 2, 3, 5]);
 });
 
 test('staged-style unconstrained filters include multiple years while currency conversion excludes skip rows', () => {
@@ -64,19 +67,22 @@ test('staged bulk edit is available only with staged rows and is disabled while 
   assert.equal(stagedBulkEditAvailability(3, true).disabled, true);
 });
 
-test('bulk actions carry trimmed new categories, conversion direction and provenance choice, or deletion', () => {
-  assert.deepEqual(buildBulkEditOperation('assign', 'expense', '  New travel  ', '', '', '', 'multiply', true), {
+test('bulk actions carry trimmed categories, conversion choices, split amounts, or deletion', () => {
+  assert.deepEqual(buildBulkEditOperation('assign', 'expense', '  New travel  ', '', '', '', 'multiply', true, ''), {
     type: 'assignCategory', targetType: 'expense', category: 'New travel',
   });
-  assert.deepEqual(buildBulkEditOperation('convert', 'income', '', 'USD', 'EUR', '0,92', 'divide', true), {
+  assert.deepEqual(buildBulkEditOperation('convert', 'income', '', 'USD', 'EUR', '0,92', 'divide', true, ''), {
     type: 'convertCurrency', sourceCurrency: 'USD', targetCurrency: 'EUR', rate: '0,92', direction: 'divide', keepOriginalInNotes: true,
   });
-  assert.equal((buildBulkEditOperation('convert', 'expense', '', 'USD', 'EUR', '400', 'multiply', false) as { keepOriginalInNotes: boolean }).keepOriginalInNotes, false);
-  assert.deepEqual(buildBulkEditOperation('delete', 'expense', '', '', '', '', 'multiply', false), { type: 'delete' });
+  assert.equal((buildBulkEditOperation('convert', 'expense', '', 'USD', 'EUR', '400', 'multiply', false, '') as { keepOriginalInNotes: boolean }).keepOriginalInNotes, false);
+  assert.deepEqual(buildBulkEditOperation('split', 'expense', ' Car ', '', '', '', 'multiply', true, '25.00'), {
+    type: 'split', splitAmount: '25.00', category: 'Car',
+  });
+  assert.deepEqual(buildBulkEditOperation('delete', 'expense', '', '', '', '', 'multiply', false, ''), { type: 'delete' });
 });
 
 test('year apply persists the Rust-produced rows once, while staged apply replaces the queue in memory', async () => {
-  const operation = buildBulkEditOperation('delete', 'expense', '', '', '', '', 'multiply', false);
+  const operation = buildBulkEditOperation('delete', 'expense', '', '', '', '', 'multiply', false, '');
   const updated = rows.slice(1);
   let applied = 0;
   let persisted = 0;
@@ -140,4 +146,42 @@ test('staged bulk deletion preserves a profile when it is the only metadata', as
   );
   assert.equal(saved, true);
   assert.deepEqual(result, [{ ...rows[1], sourceProfile: 'Profile 1' }]);
+});
+
+test('staged bulk split preserves source metadata on remainders and appended split-offs', async () => {
+  const staged: StagedTransaction[] = rows.slice(0, 2).map((row, index) => ({
+    ...row,
+    sourceDetails: [{ name: 'Reference', value: `ref-${index}` }],
+    sourceProfile: `Profile ${index}`,
+    oppositePair: rows[1 - index],
+  }));
+  const updated: CommittedTransaction[] = [
+    { ...rows[0], amount: '-51.67' },
+    { ...rows[1], amount: '-8.67' },
+    { ...rows[0], amount: '-3.33', category: 'Car', notes: '' },
+    { ...rows[1], amount: '-3.33', category: 'Car', notes: '' },
+  ];
+  let result: StagedTransaction[] = [];
+  const saved = await applyBulkEditInView(
+    staged,
+    [1, 0],
+    { type: 'split', splitAmount: '3.33', category: 'Car' },
+    true,
+    async () => updated,
+    async () => assert.fail('staged rows must not be persisted'),
+    next => { result = next; },
+    message => assert.fail(message),
+  );
+
+  assert.equal(saved, true);
+  assert.equal(result.length, 4);
+  assert.deepEqual(result.map(row => row.sourceProfile), [
+    'Profile 0', 'Profile 1', 'Profile 0', 'Profile 1',
+  ]);
+  assert.deepEqual(result.map(row => row.sourceDetails?.[0].value), [
+    'ref-0', 'ref-1', 'ref-0', 'ref-1',
+  ]);
+  assert.equal(result[2].oppositePair, staged[0].oppositePair);
+  assert.equal(result[3].oppositePair, staged[1].oppositePair);
+  assert.equal(result[2].notes, '');
 });

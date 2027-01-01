@@ -1,6 +1,7 @@
+pub use crate::domain::split::{preview_split_amount, SplitPreview};
 use crate::{
     application::grouping,
-    domain::{profile::CategoryRule, transaction::Transaction},
+    domain::{profile::CategoryRule, split::split_row, transaction::Transaction},
     storage::years as year_storage,
 };
 use chrono::{Datelike, NaiveDate};
@@ -14,46 +15,6 @@ pub struct YearInfo {
     pub year: i32,
     pub state: String,
     pub locked: bool,
-}
-
-#[derive(Clone, Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SplitPreview {
-    pub split_amount: String,
-    pub remaining_amount: String,
-}
-
-pub fn preview_split_amount(
-    original_amount: &str,
-    split_amount: &str,
-) -> Result<SplitPreview, String> {
-    let original = Decimal::from_str(original_amount)
-        .map_err(|error| format!("Invalid transaction amount: {error}"))?;
-    let split_input = split_amount.trim();
-    let split_input = if split_input.matches(',').count() == 1 && !split_input.contains('.') {
-        split_input.replace(',', ".")
-    } else {
-        split_input.to_string()
-    };
-    let split = Decimal::from_str(&split_input)
-        .map_err(|_| "Enter a positive split amount.".to_string())?
-        .round_dp(2);
-    if split <= Decimal::ZERO {
-        return Err("Enter a positive split amount.".into());
-    }
-    if split > original.abs() {
-        return Err("The split amount cannot exceed the original amount.".into());
-    }
-    let signed_split = if original.is_sign_negative() {
-        -split
-    } else {
-        split
-    };
-    let remainder = (original - signed_split).round_dp(2);
-    Ok(SplitPreview {
-        split_amount: format!("{signed_split:.2}"),
-        remaining_amount: format!("{remainder:.2}"),
-    })
 }
 
 pub fn list_years(home: &Path) -> Result<Vec<YearInfo>, String> {
@@ -268,19 +229,10 @@ pub fn split_transaction(
     let original = rows
         .get(row_index)
         .ok_or_else(|| "The selected transaction no longer exists.".to_string())?;
-    let preview = preview_split_amount(&original.amount, split_amount)?;
-    let split_row = Transaction {
-        date: original.date.clone(),
-        amount: preview.split_amount,
-        currency: original.currency.clone(),
-        kind: original.kind.clone(),
-        raw_description: original.raw_description.clone(),
-        category: split_category,
-        notes: String::new(),
-    };
+    let (remainder, split_off) = split_row(original, split_amount, &split_category)?;
     let mut updated = rows;
-    updated[row_index].amount = preview.remaining_amount;
-    updated.push(split_row);
+    updated[row_index] = remainder;
+    updated.push(split_off);
     save_year(home, year, base, updated.clone())?;
     Ok(updated)
 }

@@ -166,9 +166,10 @@ saved immediately.
 ### 2.3 Split a row
 
 A **Split** action opens a dialog showing the original row and a live preview of the two resulting
-rows. The user enters a positive amount to move and chooses a category for the split-off row using the
-usual category choices; the original row retains its category and the remainder. Both rows retain the
-original date, currency, type, and description; the split-off row starts with blank notes. Saving
+rows. The user enters a positive amount to move and chooses a trimmed, non-empty category for the
+split-off row using the usual category choices; the original row retains its category and the
+remainder. Both rows retain the original date, currency, type, and description; the split-off row
+starts with blank notes. Saving
 replaces the original row with the two independent rows (no parent/child link).
 
 The split amount and remainder use `rust_decimal` in Rust; the frontend does not use binary floating
@@ -188,11 +189,21 @@ A **Bulk edit** dialog (`07-ux.md`) operates on either staged rows (in memory) o
 transaction year (persisted as one atomic year save). Candidate rows are narrowed by the transaction
 filters (text search, inclusive date range, type, category, uncategorized) and previewed with
 per-row checkboxes, all checked by default, so individual exceptions can be unchecked before
-applying. Three batch operations share this preview flow:
+applying. Four batch operations share this preview flow:
 
 - **Assign category** — targets either the `expense` or `income` pool, restricts candidate rows to
   that `type`, and sets a trimmed non-empty category (offering existing names in that pool and
   allowing a new one; `notes` are unchanged).
+- **Split rows** — includes non-`skip` candidates of either type and moves the same positive amount
+  from every checked row into a trimmed, non-empty split-off category. Both resulting rows retain each
+  source row's own `type`; there is no pool switch. The category dropdown offers known names from either
+  pool and allows a new name. The preview shows each checked row's original amount, remainder in its
+  original category, and signed split-off amount in the target category. An invalid amount for any checked row
+  blocks the whole batch; unchecking that row allows the remaining rows to proceed. Each original row
+  keeps its remainder, category, and notes, while its appended split-off row starts with blank notes.
+  Both use the single-row split's sign, decimal rounding, and field-retention rules, with no stored
+  parent/child link. Staged remainders and split-offs both retain the source row's transient review
+  metadata. Committed splits save the year atomically once; staged splits only update memory.
 - **Convert currency** — filters non-`skip` candidate rows to a chosen source currency and rewrites
   `amount`, `currency`, and optional `notes` provenance at a constant rate as defined above.
 - **Delete rows** — removes the checked rows from the staged queue or year file.
