@@ -97,6 +97,10 @@ button { cursor: pointer; }
 .editable-dropdown-options { position: fixed; z-index: 30; overflow: auto; border: 1px solid #dfe5df; border-radius: 5px; background: #fff; box-shadow: 0 5px 14px rgba(32, 50, 40, .14); color: #536259; font-size: 10px; }
 .editable-dropdown-options > div { padding: 7px 9px; cursor: pointer; }
 .editable-dropdown-options > div:hover, .editable-dropdown-options > div.active { background: #edf4ee; color: #34443b; }
+.modal-panel > label .editable-dropdown, .transaction-entry-grid .editable-dropdown, .bulk-edit-filters .editable-dropdown, .bulk-edit-controls .editable-dropdown { width: 100%; height: 35px; color: #536259; font-size: 11px; }
+.bulk-edit-filters .editable-dropdown, .bulk-edit-controls .editable-dropdown { height: 34px; }
+.modal-panel > label .editable-dropdown input, .transaction-entry-grid .editable-dropdown input, .bulk-edit-filters .editable-dropdown input, .bulk-edit-controls .editable-dropdown input { height: 100%; padding: 0 9px; border: 0; border-radius: inherit; background: transparent; color: inherit; font-size: inherit; }
+.bulk-edit-filters .editable-dropdown input, .bulk-edit-controls .editable-dropdown input { padding: 0 8px; }
 .data-table .row-actions { width: 116px; min-width: 116px; }
 .description-cell-content { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .description-cell-content > input { flex: 1; min-width: 0; }

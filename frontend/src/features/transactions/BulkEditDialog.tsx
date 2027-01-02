@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { BulkConversionPreview, BulkEditOperation, CommittedTransaction, SplitPreview } from '../../types';
 import { LongDateInput } from '../../components/LongDateInput';
+import { EditableDropdown } from '../../components/EditableDropdown';
 import { sortAlphabetically } from '../../utils/sortAlphabetically';
 import { formatDate } from '../../dateFormat';
 import type { TransactionFilters } from './transactionFilters';
@@ -33,7 +34,6 @@ export function BulkEditDialog({
     initialFilters.type === 'expense' || initialFilters.type === 'income' ? initialFilters.type : 'expense',
   );
   const [category, setCategory] = useState('');
-  const [creatingCategory, setCreatingCategory] = useState(false);
   const [sourceCurrency, setSourceCurrency] = useState('');
   const [targetCurrency, setTargetCurrency] = useState(defaultTargetCurrency || 'EUR');
   const [rate, setRate] = useState('');
@@ -163,7 +163,7 @@ export function BulkEditDialog({
       <label>From date<LongDateInput ariaLabel="Bulk edit from date" value={filters.fromDate} onChange={fromDate => setFilters(current => ({ ...current, fromDate }))} min={year ? `${year}-01-01` : undefined} max={year ? `${year}-12-31` : undefined} shortMonth /></label>
       <label>To date<LongDateInput ariaLabel="Bulk edit to date" value={filters.toDate} onChange={toDate => setFilters(current => ({ ...current, toDate }))} min={year ? `${year}-01-01` : undefined} max={year ? `${year}-12-31` : undefined} shortMonth /></label>
       <label>Type<select value={filters.type} onChange={event => setFilters(current => ({ ...current, type: event.target.value as TransactionFilters['type'] }))}><option value="all">All types</option><option value="expense">Expense</option><option value="income">Income</option><option value="skip">Skip</option></select></label>
-      <label>Category<select value={filters.category} onChange={event => setFilters(current => ({ ...current, category: event.target.value }))}><option value="all">All categories</option>{categoryNames.map(name => <option key={name} value={name}>{name}</option>)}</select></label>
+      <label>Category<EditableDropdown ariaLabel="Filter by category" value={filters.category === 'all' ? '' : filters.category} options={['All categories', ...categoryNames]} placeholder="All categories" onChange={value => setFilters(current => ({ ...current, category: value.trim() === '' || value === 'All categories' ? 'all' : value }))} /></label>
       <label className="attention-filter"><input type="checkbox" checked={filters.uncategorizedOnly} onChange={event => setFilters(current => ({ ...current, uncategorizedOnly: event.target.checked }))} />Uncategorized</label>
     </div>
 
@@ -177,12 +177,7 @@ export function BulkEditDialog({
     {(mode === 'assign' || mode === 'split') && <div className="bulk-edit-controls">
       {mode === 'assign' && <label>Category pool<select value={targetType} onChange={event => setTargetType(event.target.value as 'expense' | 'income')}><option value="expense">Expense</option><option value="income">Income</option></select></label>}
       {mode === 'split' && <label>Amount to split off<input aria-label="Amount to split off" inputMode="decimal" value={splitAmount} onChange={event => setSplitAmount(event.target.value)} placeholder="e.g. 25.00" /></label>}
-      <label>{mode === 'split' ? 'Split-off category' : 'Target category'}<select aria-label={mode === 'split' ? 'Split-off category' : 'Target category'} className="category-select" value={creatingCategory ? '__new__' : category} onChange={event => {
-        const value = event.target.value;
-        setCreatingCategory(value === '__new__');
-        setCategory(value === '__new__' ? '' : value);
-      }}><option value="">Select a category…</option>{categoryOptions.map(name => <option key={name} value={name}>{name}</option>)}<option value="__new__">New category…</option></select>
-      {creatingCategory && <input aria-label="New category" autoFocus value={category} onChange={event => setCategory(event.target.value)} placeholder="Type a new category" />}</label>
+      <label>{mode === 'split' ? 'Split-off category' : 'Target category'}<EditableDropdown ariaLabel={mode === 'split' ? 'Split-off category' : 'Target category'} value={category} options={categoryOptions} placeholder="Select or type a category" onChange={setCategory} /></label>
     </div>}
     {mode === 'split' && <p className="muted bulk-split-help">Move the same positive amount from each checked row. Both rows keep the source row's income/expense type; the remainder keeps its category and notes, and each split-off row starts with blank notes.</p>}
 

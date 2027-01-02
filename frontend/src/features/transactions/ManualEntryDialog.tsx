@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { CommittedTransaction } from '../../types';
 import { normalizeTypedAmount } from './amountInput';
 import { LongDateInput } from '../../components/LongDateInput';
+import { EditableDropdown } from '../../components/EditableDropdown';
 import { typeChangePatch } from './categoryOptions';
 
 function blankTransaction(year: number): CommittedTransaction {
@@ -39,10 +40,9 @@ export function ManualEntryDialog({ year, categories, onCancel, onSave }: {
       <label>Currency<input value={transaction.currency} onChange={event => update({ currency: event.target.value })} /></label>
       <label>Type<select value={transaction.type} onChange={event => update(typeChangePatch(event.target.value as 'income' | 'expense'))}><option value="expense">Expense</option><option value="income">Income</option></select></label>
       <label>Description<input value={transaction.rawDescription} onChange={event => update({ rawDescription: event.target.value })} /></label>
-      <label>Category<input list="manual-category-options" value={transaction.category} onChange={event => update({ category: event.target.value })} /></label>
+      <label>Category<EditableDropdown ariaLabel="Category" value={transaction.category} options={categories[transaction.type as 'income' | 'expense']} placeholder="Select or type a category" onChange={category => update({ category })} /></label>
       <label className="entry-notes">Notes<textarea value={transaction.notes} onChange={event => update({ notes: event.target.value })} rows={3} /></label>
     </div>
-    <datalist id="manual-category-options">{categories[transaction.type as 'income' | 'expense'].map(name => <option key={name} value={name} />)}</datalist>
     <div className="form-footer"><button className="button secondary" onClick={onCancel}>Cancel</button><button className="button primary" disabled={!valid} onClick={() => onSave({ ...transaction, amount: normalizeTypedAmount(transaction.amount) })}>Add transaction</button></div>
   </section></div>;
 }

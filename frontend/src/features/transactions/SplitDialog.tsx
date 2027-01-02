@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { SplitPreview, CommittedTransaction } from '../../types';
 import { formatDate } from '../../dateFormat';
+import { EditableDropdown } from '../../components/EditableDropdown';
 
 export function SplitDialog({ transaction, categories, previewAmount, onCancel, onSave }: {
   transaction: CommittedTransaction;
@@ -35,8 +36,7 @@ export function SplitDialog({ transaction, categories, previewAmount, onCancel, 
     <h2 id="split-title">Split transaction</h2>
     <p>Move part of this transaction to another category. Enter a positive amount; comma and period decimal separators are accepted. Both rows keep the original date, merchant, currency, and type.</p>
     <label>Amount to split off<input autoFocus inputMode="decimal" value={amount} onChange={event => setAmount(event.target.value)} placeholder="e.g. 25.00" /></label>
-    <label>Split-off category<input list="split-category-options" value={category} onChange={event => setCategory(event.target.value)} /></label>
-    <datalist id="split-category-options">{categories.map(name => <option key={name} value={name} />)}</datalist>
+    <label>Split-off category<EditableDropdown ariaLabel="Split-off category" value={category} options={categories} placeholder="Select or type a category" onChange={setCategory} /></label>
     <div className="split-preview" aria-live="polite">
       <article><small>Remains in {transaction.category || 'uncategorized'}</small><strong>{preview?.remainingAmount ?? '—'} {transaction.currency}</strong><span>{formatDate(transaction.date, false)} · {transaction.rawDescription || 'Manual transaction'}</span></article>
       <article><small>Moves to {category.trim() || 'new category'}</small><strong>{preview?.splitAmount ?? '—'} {transaction.currency}</strong><span>{formatDate(transaction.date, false)} · {transaction.rawDescription || 'Manual transaction'}</span></article>
