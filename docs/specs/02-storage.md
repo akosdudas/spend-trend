@@ -27,6 +27,7 @@ repo (resolution in `08-tech-stack.md`). The repo ships no config or data.
     groups.json            # global expense group names
     saved-views.json       # saved analysis views and editable built-in dashboard view
     settings.json          # small app settings
+    staged.json            # uncommitted staged import draft
   data/
     2019/
       summary.csv          # legacy year: annual sums, no transactions
@@ -43,13 +44,26 @@ repo (resolution in `08-tech-stack.md`). The repo ships no config or data.
 - `config/` is small hand-editable JSON; `data/` is one folder per year.
 - The editable built-in dashboard visualization is stored in `saved-views.json` with
   `builtIn: "spending-by-category"`; it is omitted from the user's saved-view list.
-- No staging, archive, or backup directories.
+- No staging data directories, archive, or backup directories; staged rows live only in
+  `config/staged.json`.
 
 **`config/settings.json`** remains pass-through JSON. The optional boolean
 `autoSkipOppositePairs` controls opposite-pair detection during staging; an absent key means `true`
 and an explicit `false` disables it. A non-boolean value is an error when detection runs. Settings
 load on demand, not at application startup, and unknown keys survive settings saves. Pair detection
-adds no transaction fields and does not persist staging or pair links.
+adds no transaction fields and stores no pair links; matched-row snapshots are staged review
+metadata saved only in the staged draft (`03-import-and-profiles.md`).
+
+**`config/staged.json`** is the optional, app-managed uncommitted staged-import draft
+(`03-import-and-profiles.md`). It has top-level `rows` and `parseErrors`; each row holds the staged
+transaction fields plus optional staged-only `sourceDetails`, `sourceProfile`, and `oppositePair`
+review metadata. A missing file loads as an empty queue, and a missing `rows` or `parseErrors`
+array loads empty. The app saves the whole draft atomically after staged mutations, loads it on
+startup, replaces it with the unselected remainder after a selective commit, and empties it after
+a successful discard or commit clears the queue. Unknown keys are ignored and not preserved on
+save. A malformed file or a row whose `type` is not `income`, `expense`, or `skip` is a load error
+naming the file path; partial rows are never loaded. The draft is additive: it does not alter or
+migrate any year file, and existing data homes without it start with an empty queue.
 
 **`config/rules.json`** remains a top-level JSON array of objects with only the named fields
 `pattern`, `type`, and `category` (`01-domain-model.md`). `type` is validated as `income`, `expense`,

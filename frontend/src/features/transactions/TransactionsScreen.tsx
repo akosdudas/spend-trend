@@ -16,15 +16,16 @@ import { applyBulkEditInView, stagedBulkEditAvailability, yearBulkEditAvailabili
 import { sortAlphabetically } from '../../utils/sortAlphabetically';
 import { useStickyTransactionFilters } from './useStickyTransactionFilters';
 import { transactionCategoryPools } from './categoryOptions';
+import { partitionSelectedRows, remapSelectionAfterRemoval, setRowsSelected } from '../../utils/stagedSelection.ts';
 
 type SubTab = 'transactions' | 'categories';
 type TransactionsView = 'year' | 'staged';
 
 export function TransactionsScreen({ workspace }: {
   workspace: Pick<Workspace,
-    'rows' | 'staged' | 'parseErrors' | 'profiles' | 'year' | 'years' | 'locked' | 'legacy' | 'busy' |
+    'rows' | 'staged' | 'stagedReady' | 'parseErrors' | 'profiles' | 'year' | 'years' | 'locked' | 'legacy' | 'busy' |
      'groups' | 'rules' | 'assignGroup' | 'addCategory' | 'removeCategory' | 'copyPreviousCategories' | 'renameCategory' | 'setError' |
-    'setStaged' | 'setParseErrors' | 'suggestRulePattern' | 'chooseImportFiles' | 'previewImportPath' | 'suggestImportProfile' |
+    'setStaged' | 'clearStaged' | 'suggestRulePattern' | 'chooseImportFiles' | 'previewImportPath' | 'suggestImportProfile' |
      'selectYear' | 'persistRows' | 'updateRow' | 'updateStagedRow' | 'stageImports' | 'addNextYear' |
      'commitStaged' | 'countRuleMatches' | 'applyRule' | 'splitRow' | 'previewSplitAmount' | 'lockYear' | 'unlockYear'
      | 'previewBulkConversion' | 'applyBulkEdit'
@@ -47,6 +48,7 @@ export function TransactionsScreen({ workspace }: {
   const [stagedToDate, setStagedToDate] = useState('');
   const [stagedTypeFilter, setStagedTypeFilter] = useState<'all' | CommittedTransaction['type']>('all');
   const [stagedCategoryFilter, setStagedCategoryFilter] = useState('all');
+  const [selectedStaged, setSelectedStaged] = useState<Set<number>>(() => new Set());
   const [splitIndex, setSplitIndex] = useState<number | null>(null);
   const [addingTransaction, setAddingTransaction] = useState(false);
   const [bulkEditing, setBulkEditing] = useState(false);
@@ -109,20 +111,34 @@ export function TransactionsScreen({ workspace }: {
     uncategorizedOnly: stagedAttentionOnly,
   };
   const stagedReview = useStickyTransactionFilters(staged, stagedFilters, `staged:${stagedFilterEpoch}`);
+  if (!workspace.stagedReady) {
+    return <section className="panel"><p className="muted">Loading staged rows…</p></section>;
+  }
   const stagedIndexes = stagedReview.indexes;
   const hasActiveStagedFilters = !!normalizedStagedSearch || !!stagedFromDate || !!stagedToDate || stagedTypeFilter !== 'all' || stagedCategoryFilter !== 'all' || stagedAttentionOnly;
-  const stagedTransactions = staged.filter(row => row.type !== 'skip').length;
+  const { selectedIndexes: selectedStagedIndexes, selectedRows: selectedStagedRows } = partitionSelectedRows(staged, selectedStaged);
+  const selectedStagedTransactions = selectedStagedRows.filter(row => row.type !== 'skip').length;
+  const selectedStagedSkips = selectedStagedRows.length - selectedStagedTransactions;
   const hasYears = workspace.years.length > 0;
   const hasStagedContent = staged.length > 0 || workspace.parseErrors.length > 0;
   const showingStaged = view === 'staged' && hasStagedContent;
-  const targetYears = [...new Set(staged
+  const targetYearsFor = (indexes: number[]) => [...new Set(indexes
+    .map(index => staged[index])
     .filter(row => row.type !== 'skip')
     .map(row => Number(row.date.slice(0, 4)))
     .filter(target => Number.isInteger(target) && target > 0))].sort((left, right) => left - right);
+  const targetYears = targetYearsFor(staged.map((_, index) => index));
+  const selectedTargetYears = targetYearsFor(selectedStagedIndexes);
   const multipleTargetYears = targetYears.length > 1;
   const lockedTargets = targetYears.filter(target => workspace.years.some(item => item.year === target && item.locked));
   const legacyTargets = targetYears.filter(target => workspace.years.some(item => item.year === target && item.state === 'legacy'));
   const blockedTargets = new Set([...lockedTargets, ...legacyTargets]);
+  const selectedBlockedTargets = new Set(selectedTargetYears.filter(target => blockedTargets.has(target)));
+  const commitLabel = selectedStagedTransactions > 0
+    ? `Commit selected ${selectedStagedTransactions} row${selectedStagedTransactions === 1 ? '' : 's'}`
+    : selectedStagedSkips > 0
+      ? `Discard selected ${selectedStagedSkips} skipped row${selectedStagedSkips === 1 ? '' : 's'}`
+      : 'Commit selected';
   const previousYear = workspace.years
     .map(item => item.year)
     .filter(item => item < year)
@@ -143,6 +159,10 @@ export function TransactionsScreen({ workspace }: {
     );
     if (saved && operation.type === 'delete') {
       (showingStaged ? stagedReview : transactionReview).removeIndexes(indexes);
+    }
+    if (saved && showingStaged && (operation.type === 'delete' || operation.type === 'split')) {
+      // These operations change queue indexes; do not risk selecting a different row.
+      setSelectedStaged(new Set());
     }
     return saved;
   };
@@ -167,16 +187,25 @@ export function TransactionsScreen({ workspace }: {
     {showingStaged
       ? <>
         {multipleTargetYears && <div className="warning staged-warning"><strong>These staged rows span multiple years:</strong> {targetYears.join(', ')}. Committing may update each of those years.</div>}
-        {lockedTargets.length > 0 && <div className="warning staged-warning"><strong>Some staged rows target locked years:</strong> {lockedTargets.join(', ')}. Switch to each year, unlock it, then return to Staged to commit.</div>}
-        {legacyTargets.length > 0 && <div className="warning staged-warning"><strong>Some staged rows target legacy years:</strong> {legacyTargets.join(', ')}. Legacy years cannot receive transactions; change or remove those rows before committing.</div>}
+        {lockedTargets.length > 0 && <div className="warning staged-warning"><strong>Some staged rows target locked years:</strong> {lockedTargets.join(', ')}. Selected rows in those years cannot commit until you unlock them.</div>}
+        {legacyTargets.length > 0 && <div className="warning staged-warning"><strong>Some staged rows target legacy years:</strong> {legacyTargets.join(', ')}. Selected rows in those years cannot commit; change or remove them first.</div>}
         {workspace.parseErrors.length > 0 && <div className="warning staged-warning"><strong>{workspace.parseErrors.length} rows could not be parsed.</strong>{workspace.parseErrors.slice(0, 4).map((issue, index) => <div key={index}>Line {issue.lineNumber}: {issue.message}</div>)}</div>}
         <section className="panel">
           <div className="panel-title">
-            <div><h2>Staged rows</h2><p>{staged.length} rows waiting for review. Nothing is saved until you commit; skipped rows are discarded.</p></div>
+            <div><h2>Staged rows</h2><p>{staged.length} rows waiting for review. Select settled rows to commit; unselected rows stay staged. Selected skipped rows are discarded.</p></div>
             <div className="inline-actions">
-              {hasStagedContent && <button className="button subtle" onClick={() => { workspace.setStaged([]); workspace.setParseErrors([]); setStagedFilterEpoch(epoch => epoch + 1); }}>Discard staged</button>}
+              {hasStagedContent && <button className="button subtle" onClick={() => { void workspace.clearStaged(); setSelectedStaged(new Set()); setStagedFilterEpoch(epoch => epoch + 1); }}>Discard staged</button>}
               {stagedBulkButton.visible && <button className="button secondary" disabled={stagedBulkButton.disabled} onClick={openBulkEdit}>Bulk edit</button>}
-              {staged.length > 0 && <button className="button primary" disabled={workspace.busy || blockedTargets.size > 0} onClick={() => void workspace.commitStaged()}>Commit {stagedTransactions} rows</button>}
+              {staged.length > 0 && <button
+                className="button primary"
+                disabled={workspace.busy || selectedStagedIndexes.length === 0 || selectedBlockedTargets.size > 0}
+                title={selectedBlockedTargets.size > 0 ? 'Unlock or change the selected rows targeting locked or legacy years first.' : 'Commit only the selected rows; unselected rows remain staged.'}
+                onClick={() => void workspace.commitStaged(selectedStagedIndexes).then(committed => {
+                  if (!committed) return;
+                  stagedReview.removeIndexes(selectedStagedIndexes);
+                  setSelectedStaged(new Set());
+                })}
+              >{commitLabel}</button>}
             </div>
           </div>
           {staged.length > 0
@@ -189,17 +218,24 @@ export function TransactionsScreen({ workspace }: {
                 <label>Category<select value={stagedCategoryFilter} onChange={event => setStagedCategoryFilter(event.target.value)}><option value="all">All categories</option>{stagedCategoryNames.map(category => <option key={category} value={category}>{category}</option>)}</select></label>
                 <label className={`attention-filter ${stagedAttentionOnly ? 'active' : ''}`}><input type="checkbox" checked={stagedAttentionOnly} onChange={event => setStagedAttentionOnly(event.target.checked)} />Uncategorized</label>
                 <button className={`clear-filters ${hasActiveStagedFilters ? '' : 'inactive'}`} aria-label="Clear staged filters" title="Clear filters" disabled={!hasActiveStagedFilters} aria-hidden={!hasActiveStagedFilters} tabIndex={hasActiveStagedFilters ? 0 : -1} onClick={() => { setStagedSearch(''); setStagedFromDate(''); setStagedToDate(''); setStagedTypeFilter('all'); setStagedCategoryFilter('all'); setStagedAttentionOnly(false); }}><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="6.25" /><path d="m5.5 5.5 5 5m0-5-5 5" /></svg></button>
-                <span className="transaction-result-count">Showing {stagedIndexes.length.toLocaleString()} of {staged.length.toLocaleString()}</span>
+                <span className="transaction-result-count">Showing {stagedIndexes.length.toLocaleString()} of {staged.length.toLocaleString()} · {selectedStagedIndexes.length.toLocaleString()} selected</span>
               </div>
               <TransactionTable
                 rows={stagedIndexes.map(index => staged[index])}
                 allowSkip
                 emptyMessage={hasActiveStagedFilters ? 'No staged rows match these filters.' : undefined}
                 categoryNames={ruleCategories}
+                selection={{
+                  rowKeys: stagedIndexes,
+                  selected: selectedStaged,
+                  onToggle: (key, checked) => setSelectedStaged(current => setRowsSelected(current, [key], checked)),
+                  onToggleAll: (keys, checked) => setSelectedStaged(current => setRowsSelected(current, keys, checked)),
+                }}
                 onChange={(index, patch) => workspace.updateStagedRow(stagedIndexes[index], patch)}
                 onDelete={index => {
                   const original = stagedIndexes[index];
                   stagedReview.removeIndexes([original]);
+                  setSelectedStaged(current => remapSelectionAfterRemoval(current, [original]));
                   workspace.setStaged(staged.filter((_, rowIndex) => rowIndex !== original));
                 }}
                 onMakeRule={index => void makeRule(staged[stagedIndexes[index]])}
@@ -283,7 +319,10 @@ export function TransactionsScreen({ workspace }: {
       onStage={async files => {
         const stagedSuccessfully = await workspace.stageImports(files);
         if (!stagedSuccessfully) return;
-        if (!staged.length) setStagedFilterEpoch(epoch => epoch + 1);
+        if (!staged.length) {
+          setSelectedStaged(new Set());
+          setStagedFilterEpoch(epoch => epoch + 1);
+        }
         setView('staged');
         setImporting(false);
       }}

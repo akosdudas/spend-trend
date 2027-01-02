@@ -40,8 +40,9 @@ pattern is chosen to be.
 
 A `type=skip` rule matches by description regardless of amount sign or current type. It assigns
 `type=skip` and clears `category`, pre-marking matching rows (transfers, savings moves, card-bill
-payments) to be dropped at commit. Skipped rows are not stored (`01-domain-model.md`); they can be
-un-skipped in review, and a skip rule re-marks them on any re-import.
+payments) to be dropped when selected at commit. Skipped rows are never committed to year files
+(`01-domain-model.md`); they can be un-skipped in review, left staged by a selective commit
+(including across restarts in the staged draft), and a skip rule re-marks them on any re-import.
 
 ## 3. Category values
 
@@ -107,4 +108,5 @@ no bulk re-run of saved rules over stored data; mass changes to stored rows use 
 Opposite-pair detection is separate from description rules and is enabled by default. Unless
 disabled, it runs once after parsing all files in one Stage operation and marks both matched rows
 with the existing `skip` outcome. It creates no rule or pair entity and does not rerun after review
-edits or over committed rows (`03-import-and-profiles.md`).
+edits or over committed rows (`03-import-and-profiles.md`). Matched-row snapshots are staged review
+metadata saved only in the staged draft (`02-storage.md`).

@@ -19,7 +19,8 @@ The model is deliberately small. Not modeled as entities:
   is per year and never stored on a transaction. No IDs or relational category entities.
 - **Vendors** — none. The same merchant written differently is just different rows; rules match
   the description text.
-- **Import sessions** — import is a workflow, not a stored batch.
+- **Import sessions** — import is a workflow, not a stored historical batch; the only pending
+  import state is the single uncommitted staged draft (`02-storage.md`, `03-import-and-profiles.md`).
 - **Income** — not a separate entity; it is `type = income` transactions.
 - **Currency zones** — none; currency is recorded per transaction.
 
@@ -89,7 +90,7 @@ Category names and expense assignments remain local to that year.
 ### 2.3 Transaction
 
 One stored row — a real income or expense. Source of truth for recent data. Rows skipped during
-import are not stored.
+import are not committed.
 
 | Field | Type | Notes |
 |-------|------|-------|
@@ -195,8 +196,9 @@ period field; it aggregates by date like everything else. It comes primarily fro
   date, signed amount, currency, and raw description as possible duplicates, but never removes or
   blocks rows (`03-import-and-profiles.md`). Committing a re-imported file still produces duplicate
   rows; the remedy is to not do that, or bulk-delete a range (`07-ux.md`) and re-import.
-- **Skipped rows are not stored.** Rows dropped in review (matched by a `type=skip` rule or
-  removed by hand) are never written.
+- **Skipped rows are never committed.** Rows dropped in review (matched by a `type=skip` rule or
+  removed by hand) are never written to year files; skipped rows still in the staged queue remain
+  only in the uncommitted draft (`02-storage.md`).
 - **Rules run at import.** Nothing records auto-vs-manual; after a row is saved its type and category
   are just values, edited inline or in bulk thereafter (`07-ux.md`).
 - **Opposite-pair detection, enabled by default, also produces ordinary staged `skip` rows.** It runs

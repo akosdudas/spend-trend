@@ -1,6 +1,6 @@
 use crate::{
     application::import::{self as import_application, ImportPreview, OppositePairDetectionResult},
-    domain::{profile::BankProfile, transaction::Transaction},
+    domain::{profile::BankProfile, staged::StagedDraft, transaction::Transaction},
 };
 use tauri::State;
 
@@ -68,6 +68,24 @@ pub async fn choose_import_files(app: tauri::AppHandle) -> Vec<String> {
 #[tauri::command]
 pub fn commit_rows(rows: Vec<Transaction>, state: State<'_, AppState>) -> Result<(), String> {
     import_application::commit_rows(state.home()?, rows)
+}
+
+#[tauri::command]
+pub fn load_staged_draft(state: State<'_, AppState>) -> Result<StagedDraft, String> {
+    crate::storage::staged::load(state.home()?)
+}
+
+#[tauri::command]
+pub fn save_staged_draft(
+    draft: StagedDraft,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    crate::storage::staged::save(state.home()?, &draft)
+}
+
+#[tauri::command]
+pub fn clear_staged_draft(state: State<'_, AppState>) -> Result<(), String> {
+    crate::storage::staged::clear(state.home()?)
 }
 
 #[tauri::command]

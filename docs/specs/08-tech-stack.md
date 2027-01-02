@@ -21,9 +21,10 @@ system's webview rather than shipping a separate browser runtime. The app is sma
 its workload does not need a database or a web server. CSV and JSON remain the source of truth
 and stay usable without the app.
 
-The frontend owns presentation and transient interaction state, including staged imports. Rust
-owns domain rules and all persistent file operations. UI code requests explicit operations through
-Tauri commands instead of accessing arbitrary filesystem paths.
+The frontend owns presentation and interaction state, including the in-memory staged review queue
+and its draft write scheduling. Rust owns domain rules and all persistent file operations, including
+loading, saving, and clearing the staged draft (`02-storage.md`). UI code requests explicit
+operations through Tauri commands instead of accessing arbitrary filesystem paths.
 
 ## 3. Dependencies and version policy
 

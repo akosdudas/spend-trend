@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test, { mock, type TestContext } from 'node:test';
-import type { BankProfile, CommittedTransaction, StagedTransaction } from '../frontend/src/types.ts';
+import type { BankProfile, CommittedTransaction, StagedDraft, StagedTransaction } from '../frontend/src/types.ts';
 import { toCommittedTransactions } from '../frontend/src/utils/transactionConversion.ts';
 
 let moduleCounter = 0;
@@ -150,4 +150,26 @@ test('every row-sending Tauri command serializes only committed fields', async c
   assert.deepEqual(calls[9].arguments[1].operation, {
     type: 'split', splitAmount: '1.00', category: 'Car',
   });
+});
+
+test('staged draft commands preserve review metadata and parse errors across the boundary', async context => {
+  const draft: StagedDraft = {
+    rows: [staged],
+    parseErrors: [{ lineNumber: 4, message: 'Synthetic parse error' }],
+  };
+  const commands: Array<{ command: string; args: Record<string, unknown> }> = [];
+  const { api } = await loadApi(context, (command, args) => {
+    commands.push({ command, args });
+    return command === 'load_staged_draft' ? draft : null;
+  });
+
+  assert.equal(await api.loadStagedDraft(), draft);
+  await api.saveStagedDraft(draft);
+  await api.clearStagedDraft();
+
+  assert.deepEqual(commands, [
+    { command: 'load_staged_draft', args: undefined },
+    { command: 'save_staged_draft', args: { draft } },
+    { command: 'clear_staged_draft', args: undefined },
+  ]);
 });

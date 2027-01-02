@@ -77,8 +77,9 @@ parse and noted in that profile's own entry.
 
 Import is a **dialog** opened from the Transactions screen (`07`). Staging is never a commit: it
 is a confirmation of the profile mapping, followed by review and an explicit commit. CSV previews
-become staged rows at the API boundary; only commit transforms them into committed rows and persists
-them. Committed rows never re-enter staging. There is no stored batch.
+become staged rows at the API boundary; only commit transforms them into committed rows and appends
+them to year files. Committed rows never re-enter staging. There is no stored historical batch;
+uncommitted staged rows live in one pending draft (`02-storage.md`).
 
 1. **Choose files** — one or more CSVs, picked natively. Each file is listed by its full path.
 2. **Confirm profiles** — the app suggests a profile when every column configured by that profile
@@ -101,30 +102,38 @@ them. Committed rows never re-enter staging. There is no stored batch.
    staged order breaks ties. Both rows become ordinary `type=skip` rows and their categories are
    cleared. An absent setting enables the check; `false` disables it; a non-boolean value is an error.
    Pair detection does not inspect earlier staged rows or committed years, does not rerun after
-   review edits, and stores no pair link or source metadata. For review only, each matched row carries
-   a transient snapshot of the other record at matching time. The snapshot survives staged review
-   operations but is review metadata only and is never included in committed transactions. Both rows
-   remain visible and overridable in Staged and are discarded at commit.
-   Staged rows appear in memory in the Transactions screen's separate Staged review queue. Staging
-   selects that queue; switching to a year and back does not discard or commit staged edits.
+   review edits, and creates no pair record or persistent pair link. For review only, each matched
+   row carries a snapshot of the other record at matching time. The snapshot survives staged review
+   operations and app restarts as staged review metadata, but is never included in committed
+   transactions. Both rows remain visible and overridable in Staged; selected skipped rows are
+   discarded at commit, while unselected skipped rows remain staged.
+   Staged rows appear in the Transactions screen's separate Staged review queue, backed by the
+   uncommitted staged draft (`02-storage.md`). Staging selects that queue; switching to a year and
+   back, or closing and reopening the app, does not discard or commit staged edits.
    The import preview also carries every CSV column and its value for each successfully parsed row.
-   Every imported staged row carries the name of the profile used to parse its file as transient
-   provenance. Its information icon shows **Bank profile** first, followed by non-empty columns not
+   Every imported staged row carries the name of the profile used to parse its file as staged review
+   metadata. Its information icon shows **Bank profile** first, followed by non-empty columns not
    already represented by the parsed date, amount, currency, or assembled description. API-boundary
    serialization constructs only common fields for opposite-pair detection, rules, and bulk operations;
    only commit uses the staged-to-committed conversion. Provenance is never used for matching or
-   stored.
+   committed to year files; it is saved only in the staged draft to keep review metadata across restarts.
    A file that fails to parse is reported on its own row; other files still stage.
 4. **Review inline** — edit `category`/`type`, touch up `amount`, add `notes`, delete a row,
   rewrite a foreign-currency row, split a row, bulk-edit matching rows (`07-ux.md`), or make a rule
   from a row (`04-categorization.md`).
   Filter to **needs-attention** (uncategorized) to handle the bulk via rules and focus on the
   few unknowns. No per-row "done" gate.
-5. **Commit** — non-skipped rows are appended to the correct year file(s) by date; skipped rows
- are discarded. A target year with no data is created (`02`). A new expense category takes its group
- from the nearest earlier year that maps the name; otherwise it is committed without a group and shows
- as missing one on the Categories tab (`01`). Committing with some rows still **uncategorized** is
- allowed — they persist with a blank category and stay in the needs-attention filter to resolve later.
+5. **Commit selected** — the Staged queue has row checkboxes and a header checkbox for all visible
+ rows. Clicking a non-interactive part of a row toggles its checkbox; editing controls keep their
+ normal behavior. Selected rows have a light-green background. The commit button is disabled until
+ at least one row is selected. Selected non-skipped rows are appended to the correct year file(s) by
+ date; selected skipped rows are discarded. Unselected rows remain staged in their original order,
+ including their review metadata, in the staged draft, and parse errors remain while any rows
+ remain. A target year with
+ no data is created (`02`). A new expense category takes its group from the nearest earlier year that
+ maps the name; otherwise it is committed without a group and shows as missing one on the Categories
+ tab (`01`). Committing with some rows still **uncategorized** is allowed — they persist with a blank
+ category and stay in the needs-attention filter to resolve later.
 
 **Possible duplicates.** Before staging, the dialog compares each non-skipped imported row with
 stored rows in the same target year. Exact equality of `date`, signed `amount`, `currency`, and
@@ -134,9 +143,14 @@ dialog offers expandable examples pairing it with a matching stored row. Date ov
 not warn. The warning never blocks staging or commit; nothing is deduplicated
 (`01-domain-model.md`). Exact matches can still be legitimate transactions from different accounts.
 
-Until commit, staged rows are in memory only. A commit is refused as a whole when any target year
-is **locked** or a **legacy** year (no transactions can be added to it). The dialog flags these
-per file before commit; unlock the year or change the date (`02`).
+Until commit, staged rows exist in the staged draft only, never in year files
+(`02-storage.md`). The draft is saved as staged rows, parse errors, and their review metadata
+change, and reloads on startup. A successful selective commit replaces it with the unselected
+remainder (or clears it when no rows or parse errors remain); **Discard staged** clears it. A failed
+commit leaves the staged rows and draft unchanged. A selective commit is refused as a whole when any
+**selected** non-skipped row targets a **locked** or **legacy** year (no transactions can be added to
+it); unselected rows do not block committing other rows. The dialog flags these per file before
+commit; unlock the year or change the date (`02`).
 
 ### 2.1 Foreign-currency rows
 
@@ -185,8 +199,8 @@ affect CSV parsing: imported amounts continue to use only the bank profile's con
 
 ### 2.4 Bulk edit
 
-A **Bulk edit** dialog (`07-ux.md`) operates on either staged rows (in memory) or an unlocked
-transaction year (persisted as one atomic year save). Candidate rows are narrowed by the transaction
+A **Bulk edit** dialog (`07-ux.md`) operates on either staged rows (from the staged draft) or an
+unlocked transaction year (persisted as one atomic year save). Candidate rows are narrowed by the transaction
 filters (text search, inclusive date range, type, category, uncategorized) and previewed with
 per-row checkboxes, all checked by default, so individual exceptions can be unchecked before
 applying. Four batch operations share this preview flow:
@@ -202,8 +216,9 @@ applying. Four batch operations share this preview flow:
   blocks the whole batch; unchecking that row allows the remaining rows to proceed. Each original row
   keeps its remainder, category, and notes, while its appended split-off row starts with blank notes.
   Both use the single-row split's sign, decimal rounding, and field-retention rules, with no stored
-  parent/child link. Staged remainders and split-offs both retain the source row's transient review
-  metadata. Committed splits save the year atomically once; staged splits only update memory.
+  parent/child link. Staged remainders and split-offs both retain the source row's staged review
+  metadata and are saved in the staged draft. Committed splits save the year atomically once;
+  staged splits update the staged queue and draft.
 - **Convert currency** — filters non-`skip` candidate rows to a chosen source currency and rewrites
   `amount`, `currency`, and optional `notes` provenance at a constant rate as defined above.
 - **Delete rows** — removes the checked rows from the staged queue or year file.

@@ -4,7 +4,7 @@ import type {
   BankProfile, BulkConversionPreview, BulkEditOperation, CategoryRule, CommittedTransaction,
   GroupAssignment, GroupCatalog, GroupView, HistoricalSummary, ImportPreview,
   OppositePairDetectionResult, RuleMatchCounts, RuleSet, SavedView, SplitPreview,
-  StagedTransaction, YearCategories, YearInfo,
+  StagedDraft, StagedTransaction, YearCategories, YearInfo,
 } from './types';
 
 /** Rust wire serialization only; this does not change lifecycle state. */
@@ -46,6 +46,9 @@ export const api = {
   saveYear: (year: number, baseRows: CommittedTransaction[], rows: CommittedTransaction[]) =>
     invoke<void>('save_year', { year, baseRows: serializeTransactions(baseRows), rows: serializeTransactions(rows) }),
   commitRows: (rows: CommittedTransaction[]) => invoke<void>('commit_rows', { rows: serializeTransactions(rows) }),
+  loadStagedDraft: () => invoke<StagedDraft>('load_staged_draft'),
+  saveStagedDraft: (draft: StagedDraft) => invoke<void>('save_staged_draft', { draft }),
+  clearStagedDraft: () => invoke<void>('clear_staged_draft'),
   importCsv: async (profileName: string, bytes: number[]) => stageImportPreview(
     await invoke<Omit<ImportPreview, 'rows'> & { rows: CommittedTransaction[] }>('import_csv', { profileName, bytes }),
     profileName,

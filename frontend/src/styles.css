@@ -116,3 +116,9 @@ button { cursor: pointer; }
 .note-icon-button.no-note { opacity: .12; }
 .note-icon-button.no-note:hover, .note-icon-button.no-note:focus-visible { opacity: .8; }
 .note-icon-button.no-note:disabled { cursor: default; }
+
+.data-table .row-select-cell { width: 30px; min-width: 30px; padding-right: 4px; padding-left: 4px; text-align: center; }
+.data-table .row-select-cell input[type='checkbox'] { width: 14px; min-width: 14px; height: 14px; margin: 0; accent-color: #416a53; cursor: pointer; }
+.data-table tr.staged-selectable { cursor: pointer; }
+.data-table tr.staged-row-selected td { background: #edf7ee; }
+.data-table tr.staged-row-selected:hover td { background: #e3f1e6; }

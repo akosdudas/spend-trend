@@ -19,7 +19,7 @@ Standing rules for placing and structuring code. Stack and Rust/frontend ownersh
 | Commands | Tauri adaptation: receive arguments, call one operation, return the result | Make domain decisions, parse files, build data paths |
 | Application | Use cases: preconditions, decisions across domain and stored state, order of effects | Depend on Tauri, know file encodings or paths |
 | Domain | Data types, invariants, and calculations: parse, validate, match, group, sum | Do I/O, or read the environment or clock |
-| Storage | Data-home resolution, paths, CSV/JSON mechanics, safe save, reading and writing year state and lock markers | Decide categories, locking, or workflow |
+| Storage | Data-home resolution, paths, CSV/JSON mechanics, safe save, reading and writing year state, lock markers, and the staged draft | Decide categories, locking, or workflow |
 
 - Dependencies point inward: commands → application → domain and storage; storage → domain.
   Domain depends on no other layer.
@@ -40,9 +40,11 @@ Standing rules for placing and structuring code. Stack and Rust/frontend ownersh
 | Component | Rendering from props, emitting events, local UI state |
 | API boundary | Every Tauri `invoke` call |
 
-- TypeScript is the GUI: it renders, manages transient interaction state (including staged imports
-  and drafts), and performs presentation-only transformations such as display sorting, filtering,
-  and formatting. It does not implement application or domain logic.
+- TypeScript is the GUI: it renders, manages interaction state (including staged imports and the
+  in-memory draft queue), and performs presentation-only transformations such as display sorting,
+  filtering, and formatting. It does not implement application or domain logic. Draft persistence
+  is requested through the API boundary; Rust validates and writes the staged draft and year files
+  (`02-storage.md`).
 - There are only two transaction structures: `CommittedTransaction` and `StagedTransaction`, which
   extends it with review metadata. Inheritance shares fields; it does not imply a lifecycle transition.
   The lifecycle is one-way: CSV preview → staged row → committed row at commit, and committed rows
@@ -97,7 +99,7 @@ composed rather than inherited. It does not require classes.
   only when its shape differs.
 - Unknown keys in pass-through JSON (saved views, settings) survive a load and save. Rule files are
   the exception: rule saves/deletes use only `pattern`/`type`/`category` and may drop unknown keys
-  (`02-storage.md`).
+  (`02-storage.md`). The staged draft also drops unknown keys on save.
 - A contract change updates both sides, affected tests, and specs together.
 
 ## 7. Testing
@@ -107,8 +109,10 @@ composed rather than inherited. It does not require classes.
 - Test serialized field names where Rust and TypeScript could drift.
 - Rust tests live with backend modules, frontend tests under `frontend/tests/`, and cross-layer
   tests under root `tests/` (`08-tech-stack.md`). `pnpm test:integration` mocks the Tauri boundary
-  to verify CSV staging and serialization for every row-sending command. Rust import tests also
-  cover a synthetic CSV → pair detection → commit → reload workflow. `pnpm check` includes both
-  suites.
+  to verify CSV staging, draft persistence and selective-commit orchestration, and serialization
+  for every row-sending command. Rust storage tests cover staged-draft round trips, review metadata,
+  validation, and clearing; Rust import tests also cover a synthetic CSV → pair detection → commit
+  → reload workflow, selective commits over actual draft files, and failed commits leaving the
+  draft unchanged. `pnpm check` includes both suites.
 - A structure-only change preserves behavior; cover affected behavior before moving code.
 - Fixtures are synthetic or desensitized.

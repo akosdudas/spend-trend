@@ -206,8 +206,11 @@ mod tests {
     use super::{commit_rows, detect_opposite_pairs, import_csv, test_profile};
     use crate::domain::transaction::Transaction;
     use crate::{
-        domain::profile::{BankProfile, CategoryRule},
-        storage::{config, years},
+        domain::{
+            profile::{BankProfile, CategoryRule, ImportError, SourceColumn},
+            staged::{StagedDraft, StagedTransaction},
+        },
+        storage::{config, staged, years},
     };
     use chrono::NaiveDate;
 
@@ -741,5 +744,223 @@ mod tests {
         assert!(!csv.contains("sourceProfile"));
         assert!(!csv.contains("sourceDetails"));
         assert!(!csv.contains("oppositePair"));
+    }
+
+    #[test]
+    fn staged_draft_survives_reload_and_selective_commits_keep_unselected_metadata() {
+        let temp = tempfile::tempdir().unwrap();
+        let profile = |name: &str| BankProfile {
+            name: name.into(),
+            default_currency: "EUR".into(),
+            currency_column: None,
+            delimiter: ";".into(),
+            date_column: "Date".into(),
+            date_format: "%Y-%m-%d".into(),
+            amount_column: "Amount".into(),
+            decimal_separator: ",".into(),
+            description_columns: vec!["Description".into()],
+        };
+        config::save_profiles(temp.path(), &[profile("Everyday"), profile("Savings")]).unwrap();
+        let everyday = import_csv(
+            temp.path(),
+            "Everyday",
+            b"Date;Amount;Description;Reference\n2027-01-01;-10,00;Card payment;E-1\n2027-01-02;-5,00;Market;E-2\n2027-01-03;-20,00;Rent;E-3\n2027-01-04;bad;Broken;E-4\n",
+        )
+        .unwrap();
+        let savings = import_csv(
+            temp.path(),
+            "Savings",
+            b"Date;Amount;Description;Reference\n2027-01-03;10,00;Refund;S-1\n",
+        )
+        .unwrap();
+        let staged_rows = [everyday.rows.clone(), savings.rows.clone()].concat();
+        let detected = detect_opposite_pairs(temp.path(), &staged_rows).unwrap();
+        let draft = StagedDraft {
+            rows: detected
+                .rows
+                .iter()
+                .enumerate()
+                .map(|(index, row)| StagedTransaction {
+                    transaction: row.clone(),
+                    source_details: Some(vec![SourceColumn {
+                        name: "Reference".into(),
+                        value: format!("ref-{}", index + 1),
+                    }]),
+                    source_profile: Some(
+                        if index < everyday.rows.len() {
+                            "Everyday"
+                        } else {
+                            "Savings"
+                        }
+                        .into(),
+                    ),
+                    opposite_pair: detected.pair_records[index].clone(),
+                })
+                .collect(),
+            parse_errors: everyday
+                .errors
+                .iter()
+                .map(|error| ImportError {
+                    line_number: error.line_number,
+                    message: format!("everyday.csv: {}", error.message),
+                })
+                .collect(),
+        };
+
+        assert_eq!(detected.pairs, 1);
+        assert_eq!(draft.rows.len(), 4);
+        assert_eq!(draft.rows[0].transaction.kind, "skip");
+        assert_eq!(draft.rows[3].transaction.kind, "skip");
+        assert_eq!(draft.rows[0].opposite_pair.as_ref().unwrap().raw_description, "Refund");
+        assert_eq!(draft.rows[3].opposite_pair.as_ref().unwrap().raw_description, "Card payment");
+        assert_eq!(draft.parse_errors.len(), 1);
+
+        staged::save(temp.path(), &draft).unwrap();
+        assert!(
+            !years::transactions_path(temp.path(), 2027).exists(),
+            "saving the draft must not create or write a year file"
+        );
+
+        // Simulate an app restart: reload the draft from disk before selecting rows.
+        let reloaded = staged::load(temp.path()).unwrap();
+        assert_eq!(reloaded, draft);
+
+        let first_selected = [0usize, 2usize];
+        let selected_rows: Vec<_> = reloaded
+            .rows
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| first_selected.contains(index))
+            .map(|(_, row)| row.clone())
+            .collect();
+        let remaining_rows: Vec<_> = reloaded
+            .rows
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| !first_selected.contains(index))
+            .map(|(_, row)| row.clone())
+            .collect();
+        assert_eq!(
+            selected_rows
+                .iter()
+                .map(|row| row.transaction.raw_description.as_str())
+                .collect::<Vec<_>>(),
+            vec!["Card payment", "Rent"]
+        );
+        assert_eq!(
+            remaining_rows
+                .iter()
+                .map(|row| row.transaction.raw_description.as_str())
+                .collect::<Vec<_>>(),
+            vec!["Market", "Refund"]
+        );
+
+        commit_rows(
+            temp.path(),
+            selected_rows
+                .iter()
+                .map(|row| row.transaction.clone())
+                .collect(),
+        )
+        .unwrap();
+        let after_first_commit = StagedDraft {
+            rows: remaining_rows,
+            parse_errors: reloaded.parse_errors.clone(),
+        };
+        staged::save(temp.path(), &after_first_commit).unwrap();
+
+        let stored_after_first = years::load_transactions(temp.path(), 2027).unwrap();
+        assert_eq!(stored_after_first.len(), 1);
+        assert_eq!(stored_after_first[0].raw_description, "Rent");
+        assert_eq!(stored_after_first[0].kind, "expense");
+
+        let after_first_reload = staged::load(temp.path()).unwrap();
+        assert_eq!(after_first_reload, after_first_commit);
+        assert_eq!(after_first_reload.rows[0].transaction.raw_description, "Market");
+        assert_eq!(
+            after_first_reload.rows[0].source_details.as_ref().unwrap()[0].value,
+            "ref-2"
+        );
+        assert!(after_first_reload.rows[0].opposite_pair.is_none());
+        assert_eq!(after_first_reload.rows[1].transaction.kind, "skip");
+        assert_eq!(
+            after_first_reload.rows[1].opposite_pair.as_ref().unwrap().raw_description,
+            "Card payment"
+        );
+        assert_eq!(after_first_reload.parse_errors, draft.parse_errors);
+
+        commit_rows(
+            temp.path(),
+            after_first_reload
+                .rows
+                .iter()
+                .map(|row| row.transaction.clone())
+                .collect(),
+        )
+        .unwrap();
+        staged::clear(temp.path()).unwrap();
+
+        assert_eq!(staged::load(temp.path()).unwrap(), StagedDraft::default());
+        let stored = years::load_transactions(temp.path(), 2027).unwrap();
+        assert_eq!(
+            stored
+                .iter()
+                .map(|row| row.raw_description.as_str())
+                .collect::<Vec<_>>(),
+            vec!["Market", "Rent"]
+        );
+        assert!(stored.iter().all(|row| row.kind != "skip"));
+        let csv = std::fs::read_to_string(years::transactions_path(temp.path(), 2027)).unwrap();
+        assert!(!csv.contains("sourceProfile"));
+        assert!(!csv.contains("sourceDetails"));
+        assert!(!csv.contains("oppositePair"));
+    }
+
+    #[test]
+    fn failed_commit_leaves_the_saved_staged_draft_unchanged() {
+        let temp = tempfile::tempdir().unwrap();
+        let existing = Transaction {
+            date: "2027-01-01".into(),
+            amount: "-1.00".into(),
+            currency: "EUR".into(),
+            kind: "expense".into(),
+            raw_description: "Existing".into(),
+            category: "Home".into(),
+            notes: String::new(),
+        };
+        years::save_transactions(temp.path(), 2027, &[existing.clone()]).unwrap();
+        years::lock(temp.path(), 2027).unwrap();
+        let draft = StagedDraft {
+            rows: vec![StagedTransaction {
+                transaction: Transaction {
+                    date: "2027-01-02".into(),
+                    amount: "-2.00".into(),
+                    currency: "EUR".into(),
+                    kind: "expense".into(),
+                    raw_description: "Locked target".into(),
+                    category: "Food".into(),
+                    notes: String::new(),
+                },
+                source_details: Some(vec![SourceColumn {
+                    name: "Reference".into(),
+                    value: "draft-1".into(),
+                }]),
+                source_profile: Some("Synthetic bank".into()),
+                opposite_pair: None,
+            }],
+            parse_errors: vec![ImportError {
+                line_number: 3,
+                message: "Synthetic parse error".into(),
+            }],
+        };
+        staged::save(temp.path(), &draft).unwrap();
+
+        let error = commit_rows(temp.path(), vec![draft.rows[0].transaction.clone()]).unwrap_err();
+        assert!(error.contains("Year 2027 is locked"));
+        assert_eq!(staged::load(temp.path()).unwrap(), draft);
+        assert_eq!(
+            years::load_transactions(temp.path(), 2027).unwrap(),
+            vec![existing]
+        );
     }
 }

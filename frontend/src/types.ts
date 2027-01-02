@@ -27,6 +27,10 @@ export interface StagedTransaction extends CommittedTransaction {
   sourceProfile?: string;
   oppositePair?: CommittedTransaction;
 }
+export interface StagedDraft {
+  rows: StagedTransaction[];
+  parseErrors: ParseError[];
+}
 export interface OppositePairDetectionResult {
   rows: CommittedTransaction[];
   pairs: number;
